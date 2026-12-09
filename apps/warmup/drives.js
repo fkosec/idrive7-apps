@@ -22,6 +22,11 @@ const D = require('./diff');
 
 const VIEWS = ['Drive', 'List', 'Compare', 'Before / After'];
 const GO = '#2fd27a', BAD = '#ff5a4f', GEAR_HOT = 125, Y0 = 104;
+/**
+ * The room below the page (on the car, with no bar under it; else 0). Every view's lower panel ends at the page's
+ * bottom, so G.panel grows it by this much: each view spreads its content into it.
+ */
+const roomOf = (cv) => G.pageBottom(cv) - G.BOTTOM;
 const isNum = (x) => typeof x === 'number' && isFinite(x);
 const two = (n) => (n < 10 ? '0' : '') + n;
 const hm = (ms) => { const d = new Date(ms); return two(d.getHours()) + ':' + two(d.getMinutes()); };
@@ -40,9 +45,9 @@ function trip(r, trace) {
         gbMin: c('gearbox', 'min'), gbMax: c('gearbox', 'max'), trace: trace || [] };
 }
 
-/** The view switch at the top: a segment on the full-screen layout (tap), else the view's name and the button. */
+/** The view switch at the top: tabs on the full-screen layout (tap), else the view's name and the button. */
 function viewRow(cv, t, s) {
-    if (s.own && G.segment(cv, t, 24, 52, 760, 42, VIEWS.map((v, i) => ({ label: v, on: i === s.view, key: 'dview' + i, run: () => s.onView(i) })))) return;
+    if (s.own && G.tabs(cv, t, 24, 52, 760, 42, VIEWS.map((v, i) => ({ label: v, on: i === s.view, key: 'dview' + i, run: () => s.onView(i) })))) return;
     cv.text(VIEWS[s.view], 32, 82, 20, t.text, { font: 'bold', spacing: 0.3 });
     cv.text('Drives view: ' + VIEWS.map((v, i) => (i === s.view ? '[' + v + ']' : v)).join('  '), 300, 82, 17, t.dim);
 }
@@ -116,18 +121,21 @@ function drive(cv, t, s) {
         ['Most power', d.kwMax, 'kW', isNum(d.kwMax) ? Math.round(d.kwMax * 1.36) + ' hp' : ''],
         ['Hard brakes', d.brakes, '', 'stronger than 0.5 g', 0, d.brakes ? t.warn : GO],
     ].forEach((x, i) => tile(cv, t, 24 + i * (tw + gap), Y0, tw, 100, x[0], x[1], x[2], x[3], { d: x[4], color: x[5] }));
+    const room = roomOf(cv), h2 = Math.round(room / 2), q = Math.round(room / 4);
     const sp = G.panel(cv, t, 24, Y0 + 110, 880, 298, 'Speed over the drive');
-    speedChart(cv, t, 40, Y0 + 176, 848, 222, d);
+    speedChart(cv, t, 40, Y0 + 176, 848, 222 + room, d);
     if (isNum(d.vAvg)) cv.text('green line: average while moving, ' + Math.round(d.vAvg) + ' km/h', sp.x + sp.w - 24, Y0 + 140, 14, GO, { align: 'right' });
     G.panel(cv, t, 920, Y0 + 110, 656, 298, 'Most g, and temperatures');
-    const g = gShape(cv, t, 1030, Y0 + 268, 74, d);
-    cv.text('Accel ' + g.f.toFixed(2) + ' g', 1030, Y0 + 182, 13, t.dim, { align: 'center', font: 'bold' });
-    cv.text('Brake ' + g.b.toFixed(2) + ' g', 1030, Y0 + 364, 13, t.dim, { align: 'center', font: 'bold' });
-    cv.text('Sideways ' + g.s.toFixed(2) + ' g', 1030, Y0 + 388, 13, t.dim, { align: 'center', font: 'bold' });
-    range(cv, t, s, 1140, Y0 + 200, 412, 'Oil', d.oilMin, d.oilMax, t.oil || t.accent, 125);
-    range(cv, t, s, 1140, Y0 + 260, 412, 'Coolant', d.coolMin, d.coolMax, t.cold || t.accent, 118);
-    range(cv, t, s, 1140, Y0 + 320, 412, 'Gearbox oil', d.gbMin, d.gbMax, '#b98cff', GEAR_HOT);
-    cv.text(isNum(d.warm) ? 'Oil warm after ' + Math.round(d.warm / 60) + ' min (a cold start)' : 'lowest and highest of this drive', 1140, Y0 + 380, 15, t.dim);
+    // (the g shape centred in the grown panel; the ranges spread down to the line under them, at its bottom)
+    const g = gShape(cv, t, 1030, Y0 + 268 + h2, 74, d);
+    cv.text('Accel ' + g.f.toFixed(2) + ' g', 1030, Y0 + 182 + h2, 13, t.dim, { align: 'center', font: 'bold' });
+    cv.text('Brake ' + g.b.toFixed(2) + ' g', 1030, Y0 + 364 + h2, 13, t.dim, { align: 'center', font: 'bold' });
+    cv.text('Sideways ' + g.s.toFixed(2) + ' g', 1030, Y0 + 388 + h2, 13, t.dim, { align: 'center', font: 'bold' });
+    const ry = (i) => Y0 + 200 + q + i * (60 + q);
+    range(cv, t, s, 1140, ry(0), 412, 'Oil', d.oilMin, d.oilMax, t.oil || t.accent, 125);
+    range(cv, t, s, 1140, ry(1), 412, 'Coolant', d.coolMin, d.coolMax, t.cold || t.accent, 118);
+    range(cv, t, s, 1140, ry(2), 412, 'Gearbox oil', d.gbMin, d.gbMax, '#b98cff', GEAR_HOT);
+    cv.text(isNum(d.warm) ? 'Oil warm after ' + Math.round(d.warm / 60) + ' min (a cold start)' : 'lowest and highest of this drive', 1140, Y0 + 380 + room, 15, t.dim);
 }
 
 /* List: the table and km of each as bars. */
@@ -138,7 +146,8 @@ function list(cv, t, s) {
     const cols = [[48, 'Start'], [250, 'Length'], [380, 'km'], [480, 'Average'], [640, 'Oil'], [870, 'Coolant'], [1100, 'Gearbox oil']];
     cols.forEach(([x, lab]) => cv.text(lab, x, Y0 + 34, 16, t.dim, { font: 'bold', spacing: 0.3 }));
     const rg = (lo, hi) => (isNum(lo) ? Math.round(s.T(lo)) + ' - ' + Math.round(s.T(hi)) + s.tU() : '--');
-    const per = 7, first = Math.max(0, Math.min(s.sel - per + 1, l.length - per));
+    // (a row more for every 40 px of room below the page; the km bars grow with it)
+    const room = roomOf(cv), per = 7 + Math.floor(room / 40), first = Math.max(0, Math.min(s.sel - per + 1, l.length - per));
     l.slice(first, first + per).forEach((d, k) => {
         const i = first + k, y = Y0 + 72 + k * 40;
         if (i === s.sel) cv.roundRect(36, y - 28, 1328, 38, 8, withAlpha(t.accent, 0.18));
@@ -154,11 +163,12 @@ function list(cv, t, s) {
     const shown = l.slice(0, 12).reverse(), bx = 1384, bw = 176, top = Math.max(1, ...shown.map((d) => d.km || 0));
     cv.text('Km per drive', bx, Y0 + 34, 16, t.dim, { font: 'bold', spacing: 0.3 });
     shown.forEach((d, i) => {
-        const h = Math.max(2, (d.km || 0) / top * 240), x = bx + i * (bw / shown.length);
-        cv.roundRect(x, Y0 + 300 - h, bw / shown.length - 4, h, 3, d === l[s.sel] ? t.accent : withAlpha(t.accent, 0.4));
+        const h = Math.max(2, (d.km || 0) / top * (210 + room)), x = bx + i * (bw / shown.length);
+        cv.roundRect(x, Y0 + 270 + room - h, bw / shown.length - 4, h, 3, d === l[s.sel] ? t.accent : withAlpha(t.accent, 0.4));
     });
+    // (the total over main.js's Reset button, and that over the line at the bottom)
     const tot = shown.reduce((a, d) => a + (d.km || 0), 0);
-    cv.text(Math.round(tot) + ' km in ' + shown.length + ' drives', bx, Y0 + 326, 15, t.text);
+    cv.text(Math.round(tot) + ' km in ' + shown.length + ' drives', bx, Y0 + 296 + room, 15, t.text);
     cv.text(s.csv ? 'CSV: drives.csv in the app\'s data folder' : 'A CSV of each drive: Settings', 48, Y0 + p.h - 20, 16, t.dim);
     cv.text('Previous / Next choose a drive', 1576, Y0 + p.h - 20, 16, t.dim, { align: 'right' });
 }
@@ -203,8 +213,9 @@ function compare(cv, t, s) {
     cv.text('This drive (' + day(d.start) + ' ' + hm(d.start) + ') against ' + (avg ? 'the average of the ' + (refList.length > 1 ? refList.length + ' drives' : 'drive') + ' before it'
         : 'the one before (' + day(refList[0].start) + ' ' + hm(refList[0].start) + ')'), 48, Y0 + 34, 19, t.text, { font: 'bold' });
     cv.text('green: calmer or cooler, red: harder on the car. Settings > Compare with', p.x + p.w - 24, Y0 + 34, 15, t.dim, { align: 'right' });
+    const pitch = 49 + Math.floor(roomOf(cv) / CMP.length);     // (the rows spread into the room below the page)
     CMP.forEach((m, i) => {
-        const y = Y0 + 54 + i * 49, a = m[2](d), b = ref ? ref[m[0]] : m[2](refList[0]);
+        const y = Y0 + 54 + i * pitch, a = m[2](d), b = ref ? ref[m[0]] : m[2](refList[0]);
         const top = Math.max(isNum(a) ? Math.abs(a) : 0, isNum(b) ? Math.abs(b) : 0) || 1, bx = 340, bw = 760;
         cv.text(m[0], 48, y + 26, 20, t.text, { font: 'bold' });
         cv.roundRect(bx, y + 6, bw, 14, 5, t.track); cv.roundRect(bx, y + 24, bw, 14, 5, t.track);
@@ -257,7 +268,8 @@ function beforeAfter(cv, t, s) {
         hl.forEach((h, i) => { const x = 48 + i * 512; cv.circle(x + 7, Y0 + 56, 7, col(h.state)); cv.text(h.text, x + 22, Y0 + 62, 17, t.text, { font: 'bold' }); });
     }
     G.panel(cv, t, 24, Y0 + 94, 1552, 314, null);
-    const cx = 900, half = 300, rowH = 28, y0 = Y0 + 136;
+    // (the rows spread into the room below the page: the scale's labels under them stay as far over the bottom)
+    const cx = 900, half = 300, rowH = 28 + Math.floor(roomOf(cv) / (rs.length + 1)), y0 = Y0 + 136;
     const real = rs.filter((r) => isNum(r.pct)).map((r) => Math.abs(r.pct));
     const scale = Math.max(20, Math.ceil(Math.max.apply(null, real.concat([0])) / 10) * 10);
     const X = (pct) => cx + G.clamp(pct / scale, -1, 1) * half;

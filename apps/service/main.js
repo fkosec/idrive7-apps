@@ -298,7 +298,10 @@ mgu.run({
         const cbsReads = new Map();
         const liveRecords = () => Array.from(cbsReads.values())
             .filter((r) => r.did === 0x1001 && r.state === 'ok').reduce((a, r) => a.concat(r.records), []);
-        const changed = () => { version++; };
+        // where the kit runs the screen the list is one page that scrolls (a finger, or the controller turned on
+        // it): listY how far, listMax how far it can; gliding: still moving to listY, draw the next frame too
+        let listY = 0, listMax = 0, gliding = false, loop = null;
+        const changed = () => { version++; if (loop) loop.kick(); };
         const more = More.create(ctx, changed);
         G.onConfirm(changed);            // (a button that asks to be pressed again is drawn as such at once)
         /** the summary's name: that of the list item the car words the same way (one item, or items of one name) */
@@ -652,7 +655,9 @@ mgu.run({
             // room below the page (where the kit gives it): another row where one fits whole (the rows stay
             // compact, as Fault Scanner's); the bottom line moves down with the panel's bottom
             const ex = G.pageBottom(cv) - G.BOTTOM;
-            const rows = PER_PAGE + Math.floor(ex / 55);
+            // (a row more where its text still ends G.MARGIN over the panel's bottom, its tap area 8 px over it: the
+            // last 6 px of a row's 55 are below its text; the kit's 49 px of room fit a sixth row so)
+            const rows = PER_PAGE + Math.floor((ex + 6) / 55);
             // the bottom line: an item's details, or what the last button did (reset)
             // (where the kit runs the screen the item's card shows its hint and the reset's progress)
             const selectedRecord = its[sel] && its[sel].record;
@@ -662,7 +667,10 @@ mgu.run({
                 + ' / ' + valueText(selectedRecord.intervalMonths, ' months') : '';
             const line = cv.own ? '' : msg || more.note() || (hint ? hint.name + ':  ' + hint.text : extra);
             const per = line ? rows - 1 : rows;                  // the bottom line takes the last row
-            G.panel(cv, t, 24, 176, 1552, 336, 'Service requirements' + (its.length > per ? '  ' + (Math.floor(sel / per) + 1) + '/' + Math.ceil(its.length / per) : ''));
+            // where the kit runs the screen: every item on one page that scrolls (Next item, which pages, is not
+            // in its bar); else a page at a time, Next item to the next one
+            const scrolls = !!cv.own;
+            const p = G.panel(cv, t, 24, 176, 1552, 336, 'Service requirements' + (!scrolls && its.length > per ? '  ' + (Math.floor(sel / per) + 1) + '/' + Math.ceil(its.length / per) : ''));
             if (line) {
                 cv.roundRect(40, 470 + ex, 1520, 38, 8, withAlpha(t.accent, 0.12));
                 cv.text(fit(cv, line, 22, 1490), 56, 496 + ex, 22, t.text);
@@ -671,11 +679,20 @@ mgu.run({
                 cv.text('Waiting for the service data from the instrument cluster (ignition on)...', 800, 369 + Math.round(ex / 2), 28, t.dim, { align: 'center' });
                 return;
             }
-            const first = Math.floor(sel / per) * per;
-            its.slice(first, first + per).forEach((it, i) => {
-                const y = 232 + i * 55, col = COL(t, it.colour);
-                // a row tapped, or pressed with the controller: its card
-                if (cv.own) cv.target(40, y - 4, 1520, 50, () => openRow(first + i),
+            const first = scrolls ? 0 : Math.floor(sel / per) * per, shown = scrolls ? its : its.slice(first, first + per);
+            // scrolled: the rows between the title (clipTop) and the panel's bottom, the last one's text G.MARGIN over it
+            const clipTop = 228, bottom = p.y + p.h - 4;
+            listMax = scrolls ? Math.max(0, 232 + (its.length - 1) * 55 + 32 - (p.y + p.h - G.MARGIN)) : 0;
+            listY = G.clamp(listY, 0, listMax);
+            const sy = scrolls ? G.smooth('serviceList', listY, 22) : 0;
+            if (sy !== listY) gliding = true;
+            if (scrolls) cv.clip(p.x, clipTop, p.w, bottom - clipTop);
+            shown.forEach((it, i) => {
+                const y = 232 + i * 55 - sy, col = COL(t, it.colour);
+                if (y + 46 < clipTop || y - 4 > bottom) return;
+                // a row tapped, or pressed with the controller: its card (its tap area cut to what shows of it)
+                const ty = Math.max(y - 4, clipTop), th = Math.min(y + 46, bottom) - ty;
+                if (cv.own && th >= 20) cv.target(40, ty, 1520, th, () => openRow(first + i),
                     'item' + (it.native ? it.id : it.key), 8);
                 if (!cv.own && first + i === sel) cv.roundRect(40, y - 4, 1520, 50, 8, withAlpha(t.accent, 0.18));   // (the kit rings the row the controller is on)
                 cv.roundRect(48, y + 4, 8, 34, 4, col);
@@ -692,33 +709,55 @@ mgu.run({
                     cv.text(it.native ? LBL[it.colour] : 'UDS / unverified', 1425, y + 31, 20, col, { align: 'center', font: 'bold', spacing: 0.3 });
                 }
             });
+            if (!scrolls) return;
+            cv.noclip();
+            if (!listMax) return;
+            // where the list is: a bar at the panel's right edge; the controller on the list shows it in the
+            // selection's colour (cv.scroll)
+            const vis = bottom - clipTop, bh = Math.max(40, vis * vis / (vis + listMax));
+            const bar = { x: p.x + p.w - 11, y: clipTop + (vis - bh) * sy / listMax, w: 6, h: bh };
+            cv.roundRect(bar.x, bar.y, bar.w, bar.h, 3, withAlpha(t.text, 0.3));
+            cv.scroll = { y: clipTop, bar };
         }
 
         /** The engine unit's oil, spark plugs, hours and particulate filter. */
         function drawEngine(cv, t) {
             if (engine.kind === 'diesel' && !useDemo()) return drawDiesel(cv, t);
             const v = useDemo() ? ENGINE_DEMO : engine.values;
-            const num = (x, dec, unit) => (G.isNum(x) ? G.fmt(x, dec) + (unit ? ' ' + unit : '') : '--');
-            const km = (x) => (G.isNum(x) ? Math.round(x).toLocaleString('en-US').replace(/,/g, ' ') + ' km' : '--');
-            const row = (x, w, y, label, value, col) => {
-                cv.text(label, x, y, 22, t.dim, { font: 'bold', spacing: 0.3 });
-                cv.text(value, x + w, y, 28, col || (value === '--' ? t.dim : t.text), { font: 'bold', align: 'right' });
-            };
             const life = (p) => (!G.isNum(p) ? null : p < 10 ? t.crit : p < 25 ? t.warn : null);
-            const ex = G.pageBottom(cv) - G.BOTTOM, step = 70 + Math.round(ex / 4);
-            G.panel(cv, t, 24, 44, 500, 468, 'Oil');
-            [['Life by engine hours', num(v.oilHours, 0, '%'), life(v.oilHours)], ['Life by fuel used', num(v.oilFuel, 0, '%'), life(v.oilFuel)],
-                ['Engine hours on it', num(v.oilEngineH, 0, 'h')], ['Distance on it', km(v.oilKm)]]
-                .forEach((r, i) => row(48, 452, 136 + i * step, r[0], r[1], r[2]));
-            G.panel(cv, t, 544, 44, 500, 468, 'Spark plugs and engine');
-            [['Spark plugs: left', km(v.plugsLeft), G.isNum(v.plugsLeft) && v.plugsLeft < 5000 ? t.warn : null],
-                ['Spark plugs: driven', km(v.plugsDriven)], ['Engine hours', num(v.engineHours, 0, 'h')]]
-                .forEach((r, i) => row(568, 452, 136 + i * step, r[0], r[1], r[2]));
+            // each panel: its main value big in the middle, two more in a row at the bottom (over the note line);
+            // the room below the page (on the car with no bar under it) goes to the middle
+            const ex = G.pageBottom(cv) - G.BOTTOM, mid = 240 + Math.round(ex / 2), sy = 410 + ex;
+            const pair = (x, w, a, b) => {
+                cv.fillRect(x + 18, sy - 22, w - 36, 1, withAlpha(t.tick, 0.5));
+                [a, b].forEach((r, i) => G.readout(cv, t, x + 24 + i * Math.round(w / 2), sy, { label: r[0], text: r[1], unit: r[2], size: 44, labelSize: 16, color: r[3] }));
+            };
+            const txt = (x, dec) => (G.isNum(x) ? G.fmt(x, dec) : '--');
+            const kmTxt = (x) => (G.isNum(x) ? Math.round(x).toLocaleString('en-US').replace(/,/g, ' ') : '--');
+            // Oil: what is left of its life two ways, as rings; its hours and km
+            G.panel(cv, t, 24, 44, 500, 468, 'Oil life');
+            const r = 80 + Math.round(ex / 4), cy = mid - 15;
+            [['By engine hours', v.oilHours, 149], ['By fuel used', v.oilFuel, 399]].forEach(([n, p, cx]) =>
+                G.ring(cv, t, cx, cy, r, { value: G.isNum(p) ? p : null, unit: '%', label: n, color: life(p) || GO }));
+            pair(24, 500, ['Engine hours on it', txt(v.oilEngineH, 0), 'h'], ['Distance on it', kmTxt(v.oilKm), 'km']);
+            // Spark plugs: km left big, a bar of what is left of their interval (left + driven)
+            G.panel(cv, t, 544, 44, 500, 468, 'Spark plugs');
+            const plugsLow = G.isNum(v.plugsLeft) && v.plugsLeft < 5000, total = G.isNum(v.plugsLeft) && G.isNum(v.plugsDriven) ? v.plugsLeft + v.plugsDriven : null;
+            const py = mid - 80;
+            G.readout(cv, t, 568, py, { label: 'Left', text: kmTxt(v.plugsLeft), unit: 'km', size: 80, labelSize: 18, color: plugsLow ? t.warn : null });
+            if (total > 0) {
+                cv.roundRect(568, py + 124, 452, 14, 7, t.track);
+                cv.roundRect(568, py + 124, Math.max(14, 452 * v.plugsLeft / total), 14, 7, plugsLow ? t.warn : GO);
+                cv.text('of ' + kmTxt(total) + ' km', 568, py + 166, 18, t.dim);
+            }
+            pair(544, 500, ['Driven on them', kmTxt(v.plugsDriven), 'km'], ['Engine hours', txt(v.engineHours, 0), 'h']);
+            // Particulate filter: the soot in it big (each bank's on a twin), the adapted load and ash
             G.panel(cv, t, 1064, 44, 512, 468, 'Particulate filter');
             const two = engine.twin && !useDemo();
-            [[two ? 'Soot, bank 1' : 'Soot', num(v.soot, 1, 'g')]].concat(two ? [['Soot, bank 2', num(v.soot2, 1, 'g')]] : [],
-                [['Load (adapted)', num(v.opfLoad, 3)], ['Ash (adapted)', num(v.opfAsh, 3)]])
-                .forEach((r, i) => row(1088, 464, 136 + i * (two ? Math.round(step * 0.78) : step), r[0], r[1]));
+            if (two) [['Soot, bank 1', v.soot], ['Soot, bank 2', v.soot2]].forEach(([n, x], i) =>
+                G.readout(cv, t, 1088 + i * 256, mid - 50, { label: n, text: txt(x, 1), unit: 'g', size: 64, labelSize: 18 }));
+            else G.readout(cv, t, 1088, mid - 60, { label: 'Soot', text: txt(v.soot, 1), unit: 'g', size: 80, labelSize: 18 });
+            pair(1064, 512, ['Load (adapted)', txt(v.opfLoad, 3)], ['Ash (adapted)', txt(v.opfAsh, 3)]);
             const at = engine.at ? new Date(engine.at).toTimeString().slice(0, 5) : '';
             const note = useDemo() ? '' : engine.busy ? 'Reading the engine unit...' : engine.error ? 'Engine unit: ' + engine.error
                 : engine.at ? (two ? 'From the engine unit' + '  ·  ' + at : 'From the engine unit (B58 / B48 / B38), read ' + at) : 'Not read yet';
@@ -728,27 +767,30 @@ mgu.run({
         /** A B47 / B57 diesel: its particulate filter, its regenerations and what came since the last one. */
         function drawDiesel(cv, t) {
             const v = engine.values;
-            const num = (x, dec, unit) => (G.isNum(x) ? G.fmt(x, dec) + (unit ? ' ' + unit : '') : '--');
-            const km = (x) => (G.isNum(x) ? Math.round(x).toLocaleString('en-US').replace(/,/g, ' ') + ' km' : '--');
-            const row = (x, w, y, label, value, col) => {
-                cv.text(label, x, y, 22, t.dim, { font: 'bold', spacing: 0.3 });
-                cv.text(value, x + w, y, 28, col || (value === '--' ? t.dim : t.text), { font: 'bold', align: 'right' });
+            // as the petrol page: each panel's main value big in the middle, two more in a row at the bottom
+            const ex = G.pageBottom(cv) - G.BOTTOM, mid = 240 + Math.round(ex / 2), sy = 410 + ex;
+            const pair = (x, w, a, b) => {
+                cv.fillRect(x + 18, sy - 22, w - 36, 1, withAlpha(t.tick, 0.5));
+                [a, b].forEach((r, i) => G.readout(cv, t, x + 24 + i * Math.round(w / 2), sy, { label: r[0], text: r[1], unit: r[2], size: 44, labelSize: 16, color: r[3] }));
             };
-            const ex = G.pageBottom(cv) - G.BOTTOM, step = 70 + Math.round(ex / 4);
+            const txt = (x, dec) => (G.isNum(x) ? G.fmt(x, dec) : '--');
+            const kmTxt = (x) => (G.isNum(x) ? Math.round(x).toLocaleString('en-US').replace(/,/g, ' ') : '--');
             const hot = G.isNum(v.dpfTemp) && v.dpfTemp >= REGEN_TEMP;
+            // the filter: its soot and oil ash big, the temperature before it and the pressure across it
             G.panel(cv, t, 24, 44, 500, 468, 'Particulate filter');
-            [['Soot', num(v.soot, 1, 'g')], ['Oil ash', num(v.ash, 1, 'g')], ['Temperature before', num(v.dpfTemp, 0, '°C'), hot ? t.warn : null],
-                ['Pressure across', num(v.dpfDp, 1, 'hPa')]]
-                .forEach((r, i) => row(48, 452, 136 + i * step, r[0], r[1], r[2]));
+            [['Soot', v.soot], ['Oil ash', v.ash]].forEach(([n, x], i) =>
+                G.readout(cv, t, 48 + i * 250, mid - 50, { label: n, text: txt(x, 1), unit: 'g', size: 64, labelSize: 18 }));
+            pair(24, 500, ['Temperature before', txt(v.dpfTemp, 0), '°C', hot ? t.warn : null], ['Pressure across', txt(v.dpfDp, 1), 'hPa']);
+            // regeneration: running or not big, how many and how far apart
             G.panel(cv, t, 544, 44, 500, 468, 'Regeneration');
             const state = !G.isNum(v.dpfTemp) ? '--' : hot ? 'Likely running' : 'Not running';
-            cv.text(state, 568, 150, 34, hot ? t.warn : state === '--' ? t.dim : t.text, { font: 'bold', spacing: 0.3 });
-            cv.text(hot ? 'Hotter than ' + REGEN_TEMP + ' °C before the filter: keep driving' : 'From the temperature before the filter', 568, 186, 20, t.dim);
-            [['Regenerations', num(v.regens, 0)], ['Average every', km(v.avgKm)]]
-                .forEach((r, i) => row(568, 452, 136 + (i + 1.5) * step, r[0], r[1]));
+            cv.text(state, 568, mid - 4, 44, hot ? t.warn : state === '--' ? t.dim : t.text, { font: 'bold', spacing: 0.3 });
+            cv.text(hot ? 'Hotter than ' + REGEN_TEMP + ' °C before the filter: keep driving' : 'From the temperature before the filter', 568, mid + 34, 20, t.dim);
+            pair(544, 500, ['Regenerations', txt(v.regens, 0)], ['Average every', kmTxt(v.avgKm), 'km']);
+            // since the last one: the distance big, the engine time and the fuel
             G.panel(cv, t, 1064, 44, 512, 468, 'Since the last one');
-            [['Distance', km(v.sinceKm)], ['Engine time', num(v.sinceH, 1, 'h')], ['Fuel', num(v.sinceL, 1, 'l')]]
-                .forEach((r, i) => row(1088, 464, 136 + i * step, r[0], r[1]));
+            G.readout(cv, t, 1088, mid - 60, { label: 'Distance', text: kmTxt(v.sinceKm), unit: 'km', size: 80, labelSize: 18 });
+            pair(1064, 512, ['Engine time', txt(v.sinceH, 1), 'h'], ['Fuel', txt(v.sinceL, 1), 'l']);
             const note = engine.busy ? 'Reading the engine unit...' : engine.error ? 'Engine unit: ' + engine.error
                 : engine.at ? 'From the engine unit (B47 / B57 diesel), read ' + new Date(engine.at).toTimeString().slice(0, 5) : 'Not read yet';
             cv.text(fit(cv, note, 20, 1500), 48, 496 + ex, 20, engine.error ? t.warn : t.dim);
@@ -832,8 +874,9 @@ mgu.run({
             }
             if (shownNow && settings.get('demo') !== 'on' && !scanBusy && !reset
                 && (scanAt === null || Date.now() - scanAt >= CBS_REFRESH_MS)) refreshCbs();
-            if (!force && drawn === version) return;
+            if (!force && drawn === version && !gliding) return;
             drawn = version;
+            gliding = false;
             const t = ctx.theme();
             const cv = ctx.canvas(W, H).clear(t.bg);
             const its = rows();
@@ -884,14 +927,22 @@ mgu.run({
         ctx.onLayout(changed);           // (it draws only on changes: a new layout is one)
         ctx.onTab((i) => {
             if (i !== page) {
-                page = i; sel = 0; msg = ''; diagPage = 0;
+                page = i; sel = 0; msg = ''; diagPage = 0; listY = 0;
+                G.smooth('serviceList', null);       // (the list back at its top at once, not gliding there)
                 reset = reset && reset.busy ? reset : null;
                 more.reset();
                 changed();
             }
         });
 
-        ctx.loop('MAIN', 2, () => render(false));
+        loop = ctx.loop('MAIN', 2, () => render(false));
+        // a finger dragged on the list or the controller turned on it (cv.scroll, the Service page only)
+        if (ctx.onScroll) ctx.onScroll((dy) => {
+            const y = G.clamp(listY + dy, 0, listMax), moved = y !== listY;
+            listY = y;
+            if (moved) changed();
+            return moved;
+        });
         // back from Settings or a popup: draw again (this app only draws when something changed)
         const redraw = () => { changed(); setTimeout(changed, 600); };
         ui.onVisible((name, on) => { if (name === 'MAIN') { shown(on); if (on) redraw(); } });

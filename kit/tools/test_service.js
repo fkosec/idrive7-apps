@@ -44,14 +44,14 @@ const item = (id, name, way, date, color) => ({ cBSDataServiceListEntry: {
 const summary = (text, way, date) => ({ cBSDataSBA: { cBSDataSBAText: text, cBSDataSBADistance: way || '', cBSDataSBADate: date || '', cBSDataSBAColor: 'GREEN' } });
 
 /** A fresh Service (a new process); returns { feed, render, details, logs } */
-async function start(hint, set) {
+async function start(hint, set, own) {
     delete require.cache[MAIN];
     require(MAIN);
     const S = {};
     SPEC.settings.forEach((s) => { S[s.key] = s.default; });
     S.demo = 'off';
     Object.assign(S, set || {});
-    let texts = [], frame = null, watch = null, tab = null, visible = !(set && set._hidden);
+    let texts = [], frame = null, watch = null, tab = null, visible = !(set && set._hidden), scroll = null, last = null;
     const clicks = {}, logs = [], vis = [], subs = { watched: 0, shut: 0 };
     await app.start({
         ui: { image: async () => {}, onClick: (n, fn) => { clicks[n] = fn; }, onVisible: (fn) => vis.push(fn), onFocus() {}, isVisible: () => visible },
@@ -61,6 +61,9 @@ async function start(hint, set) {
         canvas: (w, h) => {
             const cv = new Recorder(w, h), text = cv.text.bind(cv);
             texts = [];
+            // own: the kit runs the screen, full screen (its 49 px of room below the page)
+            if (own) { cv.own = true; cv.extra = 49; }
+            last = cv;
             cv.text = (str, ...a) => { texts.push(String(str)); return text(str, ...a); };
             return cv;
         },
@@ -68,12 +71,14 @@ async function start(hint, set) {
             watch: async (iface, inst, handlers) => { watch = handlers; subs.watched++; return { iface, available: true, proxy: {}, shutdown: async () => { subs.shut++; } }; },
             call: async () => hint,
         },
-        display: {}, sheet: () => false, hideButton() {}, onLayout() {}, onTab: (fn) => { tab = fn; },
+        display: {}, sheet: () => false, hideButton() {}, onLayout() {}, onTab: (fn) => { tab = fn; }, onScroll: (fn) => { scroll = fn; },
     });
     await new Promise((r) => setImmediate(r));
     return {
         feed: (field, v) => watch[field](v),
         render: async () => { await frame(); return texts; },
+        scroll: (dy) => scroll(dy),
+        cv: () => last,
         tab: (i) => tab(i),
         show: async (on) => { visible = on; vis.forEach((f) => f('MAIN', on)); await new Promise((r) => setTimeout(r, 0)); },
         subs,
@@ -160,6 +165,30 @@ const hasQ = (texts) => texts.some((x) => {
     assert(s.subs.shut === 1, 'page left: the watch shut down');
     await s.show(true);
     assert(s.subs.watched === 2, 'shown again: watched again');
+
+    // the kit runs the screen: no Next item in its bar, so the list is one page that scrolls (a finger, the
+    // controller turned on it); without it a page at a time (Next item)
+    const ten = Array.from({ length: 10 }, (_, i) => item(0x70 + i, 'Part ' + (i + 1), (i + 1) * 1000 + ' km', '09/2027'));
+    s = await start(null, {}, false);
+    s.feed('cbsDataServiceList', ten);
+    t = await s.render();
+    const on = (t, n) => t.includes('Part ' + n);       // (exactly: 'Part 1' is not 'Part 10')
+    assert(on(t, 1) && on(t, 5) && !on(t, 6), 'software: a page at a time: ' + t.join(' | '));
+    s = await start(null, {}, true);
+    s.feed('cbsDataServiceList', ten);
+    t = await s.render();
+    assert(on(t, 1) && on(t, 6) && !on(t, 7) && !on(t, 10), 'kit\'s screen: the rows that fit: ' + t.join(' | '));
+    assert(s.cv().scroll && s.cv().scroll.y === 228 && s.cv().scroll.bar, 'kit\'s screen: the list scrolls (cv.scroll, its bar)');
+    assert.strictEqual(s.cv().targets.length, 6, 'a tap area per row shown');
+    assert.strictEqual(s.scroll(-10), false, 'at the top: no further up');
+    assert.strictEqual(s.scroll(5000), true, 'scrolled down');
+    await new Promise((r) => setTimeout(r, 600));       // (past the glide: drawn where it was scrolled to)
+    t = await s.render();
+    assert(on(t, 10) && !on(t, 1), 'scrolled to the end: the last rows: ' + t.join(' | '));
+    assert.strictEqual(s.scroll(10), false, 'at the end: no further down');
+    s.tab(1); s.tab(0);
+    t = await s.render();
+    assert(on(t, 1) && !on(t, 10), 'another tab and back: from the top again');
 
     global.setInterval = realInterval;
     console.log('service: OK');

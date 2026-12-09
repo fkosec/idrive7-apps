@@ -2416,11 +2416,11 @@ Knock warning	노킹 경고
 Launch time	출발 시간
 Shake	흔들림
 ARROWS	화살표
-ARROWS TO	화살표 대상
+Arrows to	화살표 대상
 Every gear	모든 단수
 Best gear	최적 단수
 When low	낮을 때
-UNIT	단위
+Unit	단위
 PARTS	구성
 Car	차량
 MOVE	이동
@@ -2446,7 +2446,7 @@ HUD: cluster-render not running · install Cluster renderer from the MGU Store	H
 RESET	초기화
 NORMAL	보통
 # Redline 2.0: Learned and Shift log pages (main.js)
-Torque curve (full load)	토크 곡선 (전부하)
+Torque curve in full load	전부하 토크 곡선
 Nothing yet: full-throttle pulls, a few from low rpm, fill it in	아직 없음: 낮은 회전수부터 풀스로틀 가속을 몇 번 하면 채워집니다
 Shift points	변속 시점
 Reset all	모두 초기화
@@ -3518,6 +3518,7 @@ The car has not sent a gearbox oil temperature.	차량이 변속기 오일 온�
 Shift times	변속 시간
 Pull	가속력
 Kickdown	킥다운
+Kickdowns	킥다운
 Cold vs hot	냉간 대 온간
 # Results as QR (Brake Test, Drag Timer, Virtual Dyno), M Vitals 2.28 fuel mix (upstream 2026-11-27)
 Best stops	최고 제동 기록

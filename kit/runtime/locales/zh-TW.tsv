@@ -2672,11 +2672,11 @@ Knock warning	爆震警告
 Launch time	起步時間
 Shake	抖動
 ARROWS	箭頭
-ARROWS TO	箭頭指向
+Arrows to	箭頭指向
 Every gear	每個檔位
 Best gear	最佳檔位
 When low	偏低時
-UNIT	單位
+Unit	單位
 PARTS	部件
 Car	車輛
 MOVE	移動
@@ -2702,7 +2702,7 @@ HUD: cluster-render not running · install Cluster renderer from the MGU Store	H
 RESET	重置
 NORMAL	正常
 # Redline 2.0: Learned and Shift log pages (main.js)
-Torque curve (full load)	扭力曲線（全負荷）
+Torque curve in full load	全負荷扭力曲線
 Nothing yet: full-throttle pulls, a few from low rpm, fill it in	暫無資料：多做幾次全油門加速（含低轉速起步）即可補全
 Shift points	換檔點
 Reset all	全部重置
@@ -3604,6 +3604,7 @@ The car has not sent a gearbox oil temperature.	車輛尚未傳送變速箱油�
 Shift times	換檔用時
 Pull	加速力
 Kickdown	強制降檔
+Kickdowns	強制降檔
 Cold vs hot	冷熱對比
 # Results as QR (Brake Test, Drag Timer, Virtual Dyno), M Vitals 2.28 fuel mix (upstream 2026-11-27)
 Best stops	最佳煞車

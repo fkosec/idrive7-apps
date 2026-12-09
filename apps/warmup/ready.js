@@ -105,8 +105,11 @@ function band(cv, t, x, y, w, h, c, v, T) {
     }
 }
 
-/** The cool-down: seconds left as a big number, a bar, and rpm and power over the last 3 minutes. */
-function cooldown(cv, t, x, y, w, s) {
+/**
+ * The cool-down: seconds left as a big number, a bar, and rpm and power over the last 3 minutes. room: px more
+ * for the chart (the room below the page).
+ */
+function cooldown(cv, t, x, y, w, s, room) {
     const c = s.cool, left = Math.max(0, Math.ceil(c.left));
     cv.text('After a hard drive', x, y, 15, t.warn, { font: 'bold', spacing: 0.3 });
     const lw = cv.text(String(left), x, y + 46, 40, left ? t.text : GO, { font: 'num' }) || 40;
@@ -115,7 +118,7 @@ function cooldown(cv, t, x, y, w, s) {
     cv.roundRect(x, y + 58, w, 8, 4, t.track);
     if (f > 0) cv.roundRect(x, y + 58, Math.max(8, w * f), 8, 4, GO);
     const pts = s.power || [], top = Math.max(7000, ...pts.map((p) => p[1] || 0));
-    G.chart(cv, t, x - 36, y + 74, w + 36, 78, { padLeft: 36, padBottom: 18, xMin: -3, xMax: 0, xStep: 1, yMin: 0, yMax: top, yStep: top / 2,
+    G.chart(cv, t, x - 36, y + 74, w + 36, 78 + room, { padLeft: 36, padBottom: 18, xMin: -3, xMax: 0, xStep: 1, yMin: 0, yMax: top, yStep: top / 2,
         yFmt: (v) => (v ? Math.round(v / 1000) + 'k' : '0'), xFmt: (v) => (v === 0 ? 'now' : v + ' min'),
         marks: [{ y: HARD_RPM, color: t.crit }, { y: GENTLE_RPM, color: GO }],
         series: [{ pts: pts.map((p) => [(p[0] - s.now) / 60000, p[1]]), color: t.accent, width: 2 },
@@ -125,6 +128,9 @@ function cooldown(cv, t, x, y, w, s) {
 
 function draw(cv, t, s) {
     const vd = s.verdict, col = stateCol(t, vd.state);
+    // the room below the page (on the car, with no bar under it): the left panel's bottom part goes down with it
+    // (G.panel grows that panel), and each row of checks gets half
+    const room = G.pageBottom(cv) - G.BOTTOM, half = Math.round(room / 2);
     G.panel(cv, t, 24, 44, 440, 468, null);
     cv.roundRect(44, 60, 400, 84, 14, withAlpha(col, 0.16));
     cv.text(vd.word, 244, 120, vd.word.length > 7 ? 46 : 54, col, { align: 'center', font: 'bold', spacing: 0.3 });
@@ -139,23 +145,27 @@ function draw(cv, t, s) {
         cv.text('Also check', 48, y, 14, t.warn, { font: 'bold', spacing: 0.3 });
         vd.notes.slice(0, 2).forEach((n) => { wrap(cv, n, 16, 392).forEach((l) => { y += 22; cv.text(l, 48, y, 16, t.text); }); });
     }
-    if (s.cool) cooldown(cv, t, 48, Math.max(y + 34, 328), 392, s);
+    if (s.cool) cooldown(cv, t, 48, Math.max(y + 34, 328), 392, s, room);
     else if (isNum(s.outside)) {
         const o = Math.round(s.T(s.outside)) + s.tU();
-        cv.text('Outside ' + o + (s.outside < 5 ? ': a cold day, warming takes longer' : s.outside > 30 ? ': a hot day, watch the temperatures' : ''), 48, 494, 15, t.dim);
+        cv.text('Outside ' + o + (s.outside < 5 ? ': a cold day, warming takes longer' : s.outside > 30 ? ': a hot day, watch the temperatures' : ''), 48, 494 + room, 15, t.dim);
     }
     const W0 = 480, cw = 354, gap = 17, ch = 226;
     s.list.forEach((c, i) => {
-        const x = W0 + (i % 3) * (cw + gap), yy = 44 + Math.floor(i / 3) * (ch + 16), sc = stateCol(t, c.state);
-        G.panel(cv, t, x, yy, cw, ch, c.label);
+        // (the lower row's panel is ch - half high: G.panel adds the whole room back to it)
+        const row = Math.floor(i / 3), x = W0 + (i % 3) * (cw + gap), sc = stateCol(t, c.state);
+        const yy0 = 44 + row * (ch + 16 + half);
+        G.panel(cv, t, x, yy0, cw, row ? ch - half : ch + half, c.label);
+        // its value and text a quarter of the room lower, the band half of it: as far over the bottom as before
+        const yy = yy0 + Math.round(half / 2), yb = yy0 + half;
         const word = c.temp && c.state === 'ok' ? 'Ready' : c.temp && c.state === 'check' ? 'Hot' : PILL[c.state];
-        G.pill(cv, t, x + cw - 120, yy + 14, 104, 28, word, { color: sc, size: 15, spacing: 0.3 });
+        G.pill(cv, t, x + cw - 120, yy0 + 14, 104, 28, word, { color: sc, size: 15, spacing: 0.3 });
         const val = c.temp ? s.T(c.value) : c.value, unit = c.temp ? s.tU() : c.unit;
         const vw = cv.text(isNum(val) ? String(Math.round(val)) : '--', x + 20, yy + 104, 52, isNum(val) ? t.text : t.dim, { font: 'num' }) || 60;
         cv.text(unit + (c.key === 'tyres' && isNum(val) ? ' of target' : ''), x + 28 + vw, yy + 104, 20, t.dim);
         cv.text(c.text + (c.temp && c.state === 'cold' ? ': ready at ' + Math.round(s.T(c.warm)) + s.tU() : ''), x + 20, yy + 134, 16, c.state === 'none' ? t.dim : t.text);
         const scale = c.temp ? { scale: [0, 150], zones: c.zones, edges: [c.warm, c.zones[3].from] } : c;
-        band(cv, t, x + 20, yy + 166, cw - 40, 14, scale, c.value, c.temp ? s.T : (v) => v);
+        band(cv, t, x + 20, yb + 166, cw - 40, 14, scale, c.value, c.temp ? s.T : (v) => v);
     });
 }
 

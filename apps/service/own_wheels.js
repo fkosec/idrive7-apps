@@ -66,6 +66,9 @@ function swap(w, set, odo, now) {
 function draw(cv, t, s) {
     const w = s.w, odo = s.odo, l = (w && w.swaps) || [], last = l[l.length - 1], on = last && byKey(last.set);
     const ps = perSet(w, odo), rem = reminder(w, odo), sets = s.sets;
+    // (the room below the page, on the car with no bar under it: the next swap and the tread go down with the
+    // bottom, the km chart grows by it)
+    const ex = G.pageBottom(cv) - G.BOTTOM;
 
     /* left: what is on the car, the reminder, the next swap */
     G.panel(cv, t, 24, 44, 740, 468, 'On the car now');
@@ -100,18 +103,18 @@ function draw(cv, t, s) {
     }
     // the next swap: Next item picks the set, Done now twice marks it
     const pick = sets[s.pick % sets.length];
-    cv.text('Next swap', 48, 392, 15, t.dim, { font: 'bold', spacing: 0.3 });
+    cv.text('Next swap', 48, 392 + ex, 15, t.dim, { font: 'bold', spacing: 0.3 });
     sets.forEach((x, i) => {
         const bx = 48 + i * 236, chosen = x === pick;
-        cv.roundRect(bx, 404, 224, 50, 10, chosen ? withAlpha(x.color, s.armed ? 0.55 : 0.3) : withAlpha('#ffffff', 0.04));
-        cv.strokeRoundRect(bx, 404, 224, 50, 10, chosen ? 2.5 : 1, chosen ? x.color : withAlpha('#ffffff', 0.18));
-        cv.text(x.name + (on === x ? ' (on)' : ''), bx + 112, 436, 19, chosen ? t.text : t.dim, { align: 'center', font: 'bold' });
+        cv.roundRect(bx, 404 + ex, 224, 50, 10, chosen ? withAlpha(x.color, s.armed ? 0.55 : 0.3) : withAlpha('#ffffff', 0.04));
+        cv.strokeRoundRect(bx, 404 + ex, 224, 50, 10, chosen ? 2.5 : 1, chosen ? x.color : withAlpha('#ffffff', 0.18));
+        cv.text(x.name + (on === x ? ' (on)' : ''), bx + 112, 436 + ex, 19, chosen ? t.text : t.dim, { align: 'center', font: 'bold' });
     });
-    cv.text(s.note || 'Next item picks the set, Done now twice marks it on the car today.', 48, 492, 16, s.note ? t.warn : t.dim);
+    cv.text(s.note || 'Next item picks the set, Done now twice marks it on the car today.', 48, 492 + ex, 16, s.note ? t.warn : t.dim);
 
     /* right: km per set (this season and in all), tread depth against the advice */
     G.panel(cv, t, 780, 44, 796, 468, 'Kilometres and tread');
-    const cx = 860, cw = 690, cy = 104, ch = 176;
+    const cx = 860, cw = 690, cy = 104, ch = 176 + ex;
     const top = Math.max(1000, ...sets.map((x) => ps[x.key].total)) * 1.18, Y = (v) => cy + ch - v / top * ch, step = G.niceStep(top, 3);
     for (let v = 0; v <= top; v += step) {
         cv.fillRect(cx, Math.round(Y(v)), cw, 1, withAlpha(t.tick, v ? 0.25 : 0.6));
@@ -133,10 +136,10 @@ function draw(cv, t, s) {
     cv.text('in all', cx + cw - 110, 83, 14, t.dim);
 
     // tread: one bar per set, 0 to 8 mm, the advice line
-    cv.text('Tread depth', 804, 334, 15, t.dim, { font: 'bold', spacing: 0.3 });
+    cv.text('Tread depth', 804, 334 + ex, 15, t.dim, { font: 'bold', spacing: 0.3 });
     const tx = 960, tw = 460, MAX = 8, X = (mm) => tx + mm / MAX * tw;
     sets.forEach((x, i) => {
-        const y = 352 + i * (sets.length > 2 ? 40 : 52), mm = s.settings.get(x.tread) || 0;
+        const y = 352 + ex + i * (sets.length > 2 ? 40 : 52), mm = s.settings.get(x.tread) || 0;
         cv.text(x.name, 804, y + 20, 18, t.text, { font: 'bold' });
         cv.roundRect(tx, y + 6, tw, 18, 6, t.track);
         const c = !mm ? t.dim : mm < x.advice ? t.crit : mm < x.advice + 1 ? t.warn : GO;
@@ -144,7 +147,7 @@ function draw(cv, t, s) {
         cv.fillRect(Math.round(X(x.advice)) - 1, y, 3, 30, t.crit);
         cv.text(mm ? mm + ' mm' : 'not measured', tx + tw + 14, y + 21, 17, mm ? c : t.dim, { font: 'bold' });
     });
-    cv.text('Red line: change below it (summer 3 mm, winter 4 mm, usual advice; the legal minimum is lower). Depth: Settings.', 804, 496, 14, t.dim);
+    cv.text('Red line: change below it (summer 3 mm, winter 4 mm, usual advice; the legal minimum is lower). Depth: Settings.', 804, 496 + ex, 14, t.dim);
 }
 
 module.exports = { SETS, setsOn, stints, perSet, reminder, swap, draw, CHECK_FROM, CHECK_TO };

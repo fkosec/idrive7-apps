@@ -1104,6 +1104,7 @@ Gauge	Medidor
 New screen	Nueva pantalla
 Trips	Trayectos
 Layout	Diseño
+Preview	Vista previa
 Browse	Explorar
 Stop browsing	Dejar de explorar
 Dial + 2 numbers	Esfera + 2 números
@@ -2203,11 +2204,11 @@ Knock warning	Aviso de picado
 Launch time	Tiempo de salida
 Shake	Sacudida
 ARROWS	FLECHAS
-ARROWS TO	FLECHAS A
+Arrows to	Flechas a
 Every gear	Todas las marchas
 Best gear	Mejor marcha
 When low	Si está bajo
-UNIT	UNIDAD
+Unit	Unidad
 PARTS	PARTES
 Car	Coche
 MOVE	MOVER
@@ -2231,7 +2232,7 @@ HUD: hidden in Comfort / Eco Pro	HUD: oculto en Comfort / Eco Pro
 HUD: cluster-render not running · install Cluster renderer from the MGU Store	HUD: cluster-render no está en marcha · instala Cluster renderer desde la MGU Store
 RESET	PUESTA A CERO
 NORMAL	NORMAL
-Torque curve (full load)	Curva de par (plena carga)
+Torque curve in full load	Curva de par a plena carga
 Nothing yet: full-throttle pulls, a few from low rpm, fill it in	Aún nada: se rellena con aceleraciones a fondo, algunas desde pocas rpm
 Shift points	Puntos de cambio
 Reset all	Borrar todo

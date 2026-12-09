@@ -81,6 +81,51 @@ function page(d, v) {
 const cases = [];
 const test = (name, fn) => cases.push([name, fn]);
 
+test('a chart with xGrid: a vertical line at each x step, under its series', async () => {
+    const G = require('../runtime/gauges'), { Recorder } = require('../runtime/record');
+    const cv = new Recorder(800, 400), ops = [];
+    const fr = cv.fillRect.bind(cv), pl = cv.polyline.bind(cv);
+    cv.fillRect = (x, y, w, h, c) => { ops.push(['rect', x, y, w, h]); return fr(x, y, w, h, c); };
+    cv.polyline = (pts, w, c) => { ops.push(['line']); return pl(pts, w, c); };
+    const c = G.chart(cv, themes.theme('m_tricolour'), 20, 20, 700, 300, { xMin: 1000, xMax: 8000, xStep: 1000, yMin: 0, yMax: 100,
+        xGrid: true, series: [{ pts: [[1000, 20], [8000, 80]] }] });
+    const v = ops.filter((o) => o[0] === 'rect' && o[3] === 1 && o[4] === c.ph);
+    assert.strictEqual(v.length, 8, 'a line at 1000, 2000 ... 8000 rpm: ' + JSON.stringify(v));
+    assert(ops.findIndex((o) => o[0] === 'line') > ops.indexOf(v[v.length - 1]), 'the lines are drawn before the series (under it)');
+});
+
+test('tabs (a panel\'s view picker): no button box, a target per tab, the chosen one underlined', async () => {
+    const G = require('../runtime/gauges'), { Recorder } = require('../runtime/record');
+    const cv = new Recorder(800, 400), ops = [];
+    cv.own = true;
+    for (const m of ['roundRect', 'strokeRoundRect', 'card']) { const f = cv[m].bind(cv); cv[m] = (...a) => { ops.push([m].concat(a.slice(0, 4))); return f(...a); }; }
+    let picked = null;
+    const w = G.tabs(cv, themes.theme('m_tricolour'), 10, 20, 0, 40, ['Look', 'Gauge', 'Place'].map((l, i) => ({ label: l, on: i === 1, key: 'k' + i, run: () => { picked = i; } })));
+    assert(w > 0, 'its width');
+    assert.strictEqual(cv.targets.length, 3);
+    assert(!ops.some((o) => o[0] === 'strokeRoundRect'), 'no edge round any tab: ' + JSON.stringify(ops));
+    const t1 = cv.targets[1];
+    assert(ops.every((o) => o[1] >= t1.x - 9 && o[1] + o[3] <= t1.x + t1.w + 9), 'only the chosen one is lit: ' + JSON.stringify(ops));
+    cv.targets[2].run();
+    assert.strictEqual(picked, 2);
+});
+
+test('a pressed button, choice or chip: no flash, drawn as before the press', async () => {
+    const G = require('../runtime/gauges'), { Recorder } = require('../runtime/record'), th = themes.theme('m_tricolour');
+    const draw = () => {
+        const cv = new Recorder(800, 400), ops = [];
+        cv.own = true;
+        for (const m of ['roundRect', 'fillRect', 'strokeRoundRect']) { const f = cv[m].bind(cv); cv[m] = (...a) => { ops.push([m].concat(a)); return f(...a); }; }
+        G.button(cv, th, 10, 10, 120, 40, 'Go', () => null, { key: 'b' });
+        G.segment(cv, th, 10, 60, 300, 40, [{ label: 'A', on: true, run: () => null, key: 's0' }, { label: 'B', run: () => null, key: 's1' }]);
+        G.chip(cv, th, 10, 110, 300, 40, 'C', 0, () => null, { key: 'c' });
+        return { cv, ops: JSON.stringify(ops) };
+    };
+    const a = draw();
+    a.cv.targets.forEach((q) => q.run());
+    assert.strictEqual(draw().ops, a.ops);
+});
+
 test('unchanged frames: not sent again, but one a second (the renderer hides an app quiet for 3 s)', async () => {
     const t = await setup(), c = t.c;
     try {
@@ -362,6 +407,63 @@ test('an app that draws only on changes: its claims reach a new connection and a
         assert(await waitFor(() => now.claims.length && now.claims[now.claims.length - 1] > 0, 1000),
             'the new connection has the page\'s claims without a new frame (' + JSON.stringify(now.claims) + ')');
     } finally { t.end(); }
+});
+
+test('a confirm button asks and runs out: an app that draws only on changes is asked to draw again (Confirm shows)', async () => {
+    // Ambient config's Delete stayed "Delete" after the first press: the app drew nothing new, so no Confirm was asked for
+    const G = require('../runtime/gauges'), { Recorder } = require('../runtime/record');
+    const log = { errors: [], info() {}, warn() {}, debug() {}, error: (...a) => log.errors.push(a) };
+    const ui = { rhmi: null, close() {}, visible() {}, onVisible() {}, isVisible: (n) => n === 'MAIN' };
+    const spec = { id: 'test', title: 'Test', screens: [{ name: 'MAIN', kind: 'canvas', buttons: [] }] };
+    const d = new Display(ui, log, spec, { get: () => undefined, onChange() {} }, () => themes.theme());
+    try {
+        let asked = 0, ran = 0;
+        d.onLayout(() => { asked++; });
+        const draw = () => {
+            const cv = new Recorder(800, 400);
+            cv.own = true;
+            G.button(cv, themes.theme('m_tricolour'), 10, 10, 120, 40, 'Delete', () => { ran++; }, { key: 'del-confirm-test', confirm: true });
+            return cv;
+        };
+        const cv = draw();
+        cv.targets[0].run();
+        assert.strictEqual(ran, 0, 'the first press only asks');
+        assert.strictEqual(asked, 1, 'asked to draw again, so Confirm shows');
+        const again = draw();
+        again.targets[0].run();
+        assert.strictEqual(ran, 1, 'the second press runs it');
+        assert.strictEqual(asked, 2, 'asked to draw again, so the button is back to Delete');
+    } finally { d.gpu.close(); clearInterval(d.keepTimer); }
+});
+
+test('a frame drawn before the renderer came (the HMI\'s own image) is not its keepalive: the app is asked to draw again', async () => {
+    // the app draws its first frame while the renderer is not ready yet (started with its screen open): the HMI's
+    // own image, laid out for the HMI's page; an app that draws only on changes then sends no other one
+    let conn = null;
+    onConn = (c) => { conn = c; };
+    const log = { errors: [], info() {}, warn() {}, debug() {}, error: (...a) => log.errors.push(a) };
+    const ui = { rhmi: null, close() {}, visible() {}, onVisible() {}, isVisible: (n) => n === 'MAIN' };
+    const spec = { id: 'test', title: 'Test', screens: [{ name: 'MAIN', kind: 'canvas', buttons: [['BTN_SETTINGS', 'Settings']] }] };
+    const d = new Display(ui, log, spec, { get: () => undefined, onChange() {} }, () => themes.theme());
+    try {
+        assert(await waitFor(() => conn), 'connected');
+        let soft = 0, asked = 0;
+        d.onLayout(() => { asked++; });
+        const r = d.canvas(1600, 520);
+        r.fillRect(100, 100, 400, 200, '#ff0000');
+        d.present('MAIN', r, () => { soft++; return Promise.resolve(); });
+        assert(!d.active() && soft === 1, 'drawn in the HMI\'s own image');
+        ready(conn);
+        assert(await waitFor(() => d.active() && d.own()), 'on the renderer');
+        const layouts = asked;
+        await sleep(1700);
+        assert.strictEqual(conn.frames.length, 0, 'the HMI\'s image sent to the renderer as keepalive: ' + conn.frames.length + ' FRAMEs');
+        assert(asked > layouts, 'the app asked to draw again (ctx.onLayout)');
+        // drawn again for the renderer: sent, and kept alive from then on
+        page(d, 10);
+        await sleep(1300);
+        assert(conn.frames.length >= 2, 'the new frame and its keepalive: ' + conn.frames.length + ' FRAMEs');
+    } finally { d.closeSheet(); d.gpu.close(); clearInterval(d.keepTimer); }
 });
 
 test('no controller gate: the car\'s FrontCCU messages drive the screen, north and west left to the HMI', async () => {

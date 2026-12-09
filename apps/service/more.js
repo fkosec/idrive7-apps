@@ -150,7 +150,7 @@ function create(ctx, changed) {
         const v = VIEWS[name];
         if (!v) return;
         const w = 132 * v.length;
-        if (cv.own) G.segment(cv, t, 1566 - w, 50, w, 34, v.map((x, i) => ({ label: x[1], on: i === view[name] % v.length, key: 'view-' + name + i,
+        if (cv.own) G.tabs(cv, t, 1566 - w, 48, w, 40, v.map((x, i) => ({ label: x[1], on: i === view[name] % v.length, key: 'view-' + name + i,
             run: () => { view[name] = i; armed = null; changed(); return null; } })));
         else cv.text(v[view[name] % v.length][1] + ' ' + (view[name] % v.length + 1) + '/' + v.length + ', details: next view',
             1552, 72, 14, t.dim, { align: 'right', font: 'bold', spacing: 0.3 });
@@ -219,13 +219,14 @@ function create(ctx, changed) {
             ['Wheels and the 12 V battery.', 'Mark the set that goes on, for km per set and the bolts reminder. With the Battery page open the 12 V voltage is read: resting, starting and charging.'],
             ['The garage.', 'A refuel is seen by itself (the tank level rising while parked) and saved with one tap. Parts and care from Settings, and every 10 000 km, keep their dates.'],
         ].forEach((r, i) => {
-            const yy = 124 + i * 72;
+            // (the room below the page, on the car with no bar under it: the steps spread, the last line at the bottom)
+            const yy = 124 + i * (72 + Math.floor((G.pageBottom(cv) - G.BOTTOM) / 5));
             cv.circle(70, yy - 8, 20, withAlpha(t.accent, 0.3));
             cv.text(String(i + 1), 70, yy, 22, t.text, { align: 'center', font: 'bold' });
             cv.text(r[0], 108, yy, 23, t.text, { font: 'bold' });
             cv.text(r[1], 108, yy + 30, 17, t.dim);
         });
-        cv.text('Read only: the odometer, tank, speed and engine signals the car sends anyway, and the 12 V voltage by UDS while the Battery page shows. Nothing is written to the car.', 48, 496, 16, t.dim);
+        cv.text('Read only: the odometer, tank, speed and engine signals the car sends anyway, and the 12 V voltage by UDS while the Battery page shows. Nothing is written to the car.', 48, 496 + G.pageBottom(cv) - G.BOTTOM, 16, t.dim);
     }
 
     function draw(cv, t, name) {

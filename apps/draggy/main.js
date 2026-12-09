@@ -555,7 +555,8 @@ mgu.run({
             const room = cols.map((c, i) => c[1] - (i ? cols[i - 1][1] : 1140) - 12);
             const ho = { align: 'right', font: 'bold', spacing: 0.3 }, lo = { align: 'right', font: 'label' };
             cols.forEach(([h, x], i) => cv.text(h, x, 112, fit(cv, h, room[i], 18, ho), t.dim, ho));
-            const top = 124, rh = Math.min(62, (G.toMargin(ex, 0) + 512 - 14 - top) / rows.length);
+            // (rows of at most 62 px, and a sixth of the room below the page more: the six splits fill the panel there)
+            const top = 124, rh = Math.min(62 + Math.floor(ex / 6), (G.toMargin(ex, 0) + 512 - 14 - top) / rows.length);
             rows.forEach((s, i) => {
                 const y = Math.round(top + i * rh), base = Math.round(y + rh / 2 + 11);
                 const raw = res[s.key], cf = sae ? cfOf(s.key) : null, noAir = sae && G.isNum(raw) && cf === null;

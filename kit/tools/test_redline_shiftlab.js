@@ -144,12 +144,77 @@ function page(which, s) {
     Pages.draw(cv, TH_THEME, which, Object.assign({ minTorque: 150 }, s));
     return texts.join(' | ');
 }
-const dm = shiftDemo.make(Date.now());
-const demo = { shifts: dm.shifts, ratios: dm.ratios, curves: pullCurves(dm.pull), perGear: perGear(dm.shifts), kicks: dm.kicks, gb: 82 };
+// the demo: the kit's shared demo drive (kit/sim.js) run for the drives before the demo, then fed live
+const dm = shiftDemo.make({ now: Date.now() });
+const demo = { shifts: dm.lab.shifts, ratios: dm.lab.ratios, curves: dm.lab.pullCurves(), perGear: dm.lab.perGear(), kicks: dm.kick.kicks, gb: 82 };
+(function () {
+    const cur = demo.curves, lines = Object.keys(cur).filter((g) => cur[g].length > 1).map(Number);
+    ok(lines.indexOf(1) >= 0 && lines.indexOf(8) >= 0 && lines.length >= 6, 'demo from the shared drive: pull lines from 1st to 8th (' + lines.join(',') + ')');
+    ok(demo.shifts.length >= 20 && demo.shifts.every((x) => x.ms >= 100 && x.ms <= 700), 'demo: upshifts timed as the drive makes them (' + demo.shifts.length + ', '
+        + Math.min.apply(null, demo.shifts.map((x) => x.ms)) + '-' + Math.max.apply(null, demo.shifts.map((x) => x.ms)) + ' ms)');
+    const modes = demo.kicks.map((k) => k.mode).filter((m, i, a) => a.indexOf(m) === i).sort();
+    ok(modes.join(',') === 'comfort,eco,sport' && demo.kicks.some((k) => k.kind === 'held') && demo.kicks.some((k) => k.kind === 'down'), 'demo: kickdowns in each driving mode, one held (' + modes.join(',') + ')');
+    const bands = byBand(demo.shifts, 'ms').filter((b) => b.n).map((b) => b.band);
+    ok(bands.indexOf('cold') >= 0 && bands.indexOf('hot') >= 0, 'demo: upshifts from a cold gearbox to a hot one (' + bands.join(',') + ')');
+    const n = demo.shifts.length;
+    const live = Date.now();
+    for (let t = live; t < live + 76000; t += 50) shiftDemo.feed(dm, new (require(path.join(KIT, 'sim')))().sample(t), t);
+    ok(dm.lab.shifts.length >= n, 'demo: the live drive adds to it');
+})();
 let p = page('times', demo);
 ok(/RPM drop at each change/.test(p) && /1 > 2/.test(p) && /average/.test(p) && /Counted: upshifts under load \(over 150 Nm/.test(p), 'demo Shift times: the bars, the table, what is counted');
 p = page('pull', demo);
-ok(/Higher line: the car pushes you harder/.test(p) && /gear 6/.test(p) && /117\.2/.test(p), 'demo Pull: one line per gear and the best of each');
+ok(!/Higher line|rpm\/kmh: the gear/.test(p) && /\| 8 \|/.test(p) && /\d km\/h/.test(p) && !/rpm\/kmh/.test(p), 'demo Pull: an 8-speed, one line per gear and the best of each with its speed, no notes under them');
+// next gears in colours far apart (no two alike side by side: #pull-colours, 2026-12-09)
+(function () {
+    const rgb = (c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16));
+    const apart = (a, b) => { const x = rgb(a), y = rgb(b); return Math.sqrt(x.reduce((m, v, i) => m + (v - y[i]) * (v - y[i]), 0)); };
+    const near = [];
+    for (let g = 1; g < 8; g++) if (apart(Pages.gc(g), Pages.gc(g + 1)) < 150) near.push(g + '/' + (g + 1));
+    ok(!near.length, 'gears 1 to 8: next gears in clearly different colours' + (near.length ? ' (alike: ' + near.join(', ') + ')' : ''));
+})();
+// picking a gear: a tap on its line, its key or its row; again, or off the lines: none
+(function () {
+    const curves = {};
+    for (let g = 1; g <= 8; g++) curves[g] = [[1500, 0.08 * g], [3000, 0.1 * g], [5500, 0.12 * g]];
+    let drawn = 0;
+    const draw = () => {
+        const cv = new Recorder(1600, 520), lines = [];
+        cv.own = true; cv.extra = 49;
+        const pl = cv.polyline.bind(cv), fr = cv.fillRect.bind(cv), grid = [];
+        cv.fillRect = function (x, y, w, h) { if (w === 1 && h > 300) grid.push(x); return fr.apply(null, arguments); };
+        cv.polyline = function (pts, w, col) { lines.push({ w, col, pts }); return pl.apply(null, arguments); };
+        Pages.draw(cv, TH_THEME, 'pull', { minTorque: 150, shifts: [], ratios: {}, curves, perGear: [], kicks: [], gb: null, redraw: () => { drawn++; } });
+        return { cv, lines, grid };
+    };
+    let d = draw();
+    const rows = d.cv.targets.filter((q) => /^pull_row_/.test(q.key)), keys = d.cv.targets.filter((q) => /^pull_key_/.test(q.key));
+    ok(rows.length === 8 && keys.length === 8, '8 gears: a row and a key to tap for each');
+    ok(rows[7].y + rows[7].h <= 512 + 49 - 22 + 1, 'the 8th row inside the panel (' + (rows[7].y + rows[7].h) + ')');
+    ok(d.lines.every((l) => l.w === 3), 'none picked: every line the same');
+    ok(d.grid.length === 7, 'a vertical line at each 1000 rpm, 1k to 7k (' + d.grid.length + ')');
+    rows[2].run();
+    d = draw();
+    const thick = d.lines.filter((l) => l.w === 5);
+    ok(drawn === 1 && thick.length === 1 && thick[0].col === Pages.gc(3) && d.lines[d.lines.length - 1].w === 5, 'its row picks 3rd: drawn again, its line thicker and on top');
+    ok(d.lines.filter((l) => l.w === 3).length === 7 && d.lines.filter((l) => l.w === 3).every((l) => Array.isArray(l.col) && l.col[3] < 100), 'the other lines faded');
+    // a tap on the chart: the line under the finger, 10 px off it; again: none; far from every line: none
+    const at = (pts, x) => { for (let i = 1; i < pts.length; i++) if (x >= pts[i - 1][0] && x <= pts[i][0]) return pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * (x - pts[i - 1][0]) / (pts[i][0] - pts[i - 1][0]); return null; };
+    const line6 = d.lines.find((l) => l.w === 3 && l.col[0] === 255 && l.col[1] === 154), x6 = (line6.pts[0][0] + line6.pts[line6.pts.length - 1][0]) / 2;
+    ok(Pages.tap('pull', x6, at(line6.pts, x6) + 10) === true, 'a tap on the chart: taken');
+    d = draw();
+    ok(d.lines.filter((l) => l.w === 5)[0].col === Pages.gc(6), 'a tap 10 px off the 6th gear\'s line picks 6th');
+    Pages.tap('pull', x6, at(line6.pts, x6)); d = draw();
+    ok(d.lines.every((l) => l.w === 3), 'the same line again: none picked');
+    rows[0].run(); Pages.tap('pull', x6, 120); d = draw();
+    ok(d.lines.every((l) => l.w === 3), 'on the chart away from the lines: none picked');
+    ok(Pages.tap('pull', 5, 5) === false, 'a tap outside the chart: not taken');
+    ok(Pages.tap('times', 600, 300) === false, 'on another page: not taken');
+    keys[5].run(); d = draw();
+    ok(d.lines.filter((l) => l.w === 5)[0].col === Pages.gc(6), 'its key picks 6th');
+    keys[5].run(); d = draw();
+    ok(d.lines.every((l) => l.w === 3), 'the same key again: none picked');
+})();
 // an 8- or 10-speed's legend stays in its panel, clear of 'Strongest pull'; '1k' and the g unit clear of the axis labels (#300)
 [8, 10].forEach((n) => {
     const curves = {};
@@ -164,14 +229,15 @@ ok(/Higher line: the car pushes you harder/.test(p) && /gear 6/.test(p) && /117\
     ok(keys.length === n && legend.length === n && right <= 1110 && Math.min.apply(null, keys) > title + 8,
         n + ' gears: the legend between the title and the panel edge (' + legend.map((a) => a.s).join(',') + ' to ' + Math.round(right) + ')');
     if (n === 10) ok(legend.every((a) => /^\d+$/.test(a.s)), '10 gears: only the numbers');
-    ok(!at.some((a) => a.s === '1k') && at.some((a) => a.s === '2k'), n + ' gears: no "1k" on the "0.0"');
+    const k1 = at.find((a) => a.s === '1k'), zero = at.find((a) => a.s === '0.0');
+    ok(k1 && zero && at.some((a) => a.s === '2k') && k1.x > zero.x + 8, n + ' gears: "1k" from the axis start, clear of the "0.0"');
     const g = at.find((a) => a.s === 'g'), topLabel = at.filter((a) => /^\d\.\d$/.test(a.s) && a.x < 100).sort((a, b) => a.y - b.y)[0];
     ok(g && topLabel && g.y < topLabel.y - 16, n + ' gears: the g unit above the top label (' + (g && g.y) + ' / ' + (topLabel && topLabel.y) + ')');
 });
 p = page('kick', demo);
 ok(/drops a gear in \d+ ms on average/.test(p) && /held the gear/.test(p) && /Newest: /.test(p) && /kick/.test(p) && /Revs up/.test(p), 'demo Kickdown: per mode, the newest as a timeline, the table');
 p = page('cold', demo);
-ok(/Each dot is an upshift under load/.test(p) && /upshifts take \d+ % longer than warm/.test(p) && /kickdown \(/.test(p), 'demo Cold vs hot: the scatter and the bands');
+ok(!/Each dot is an upshift under load/.test(p) && /upshifts take \d+ % longer than warm/.test(p) && /Kickdowns/.test(p) && /\d ms \(\d+\)/.test(p), 'demo Cold vs hot: the scatter and the bands, no note under the chart');
 const none = { shifts: [], ratios: {}, curves: {}, perGear: [], kicks: [], gb: null };
 ok(/No shifts measured yet/.test(page('times', none)), 'Shift times empty: says what to do');
 const emptyKick = page('kick', none);

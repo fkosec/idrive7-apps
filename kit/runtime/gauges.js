@@ -407,8 +407,12 @@ function bar(cv, t, x, y, w, h, g) {
 /**
  * Tach bar widget (the Redline rev bar as a widget): digital value top right, a slanted bar
  * filling left to right in segments, scale below. g = { label, value, unit, decimals, min, max,
- * step (segment size), scale: { every, div, decimals }, peak, marks: [{ value, color }],
+ * step (segment size), scale: { every, div, decimals }, peak, marks: [{ value, color, across, label }],
  * ramp: 'hot' (theme hot ramp to red at g.limit, solid red above) or zones / g.color per segment }.
+ * A mark is a tick over the bar; across: a line through the bar too, slanted as the segments, edged in the
+ * background colour (a threshold the value passes: over the fill, the track and the zones alike); label: its
+ * value in the scale's row under it, in its colour (true: as the scale writes it; or a text), the scale's own
+ * labels too near it left out.
  * g.panel = false: no panel / title (just the bar in x, y, w, h).
  */
 function segBar(cv, t, x, y, w, h, g) {
@@ -448,13 +452,30 @@ function segBar(cv, t, x, y, w, h, g) {
         if (g.hangTop !== false) cv.fillRect(bx + SL, y0 - 2, X(pk) - bx, 5, pc);
         if (!isNum(sv) || g.peak > sv) cv.line(X(pk) + SL, y0, X(pk), y1, g.hangTop === false ? 3 : 4, pc);
     }
-    for (const m of g.marks || []) { const xx = X(m.value) + SL; cv.fillRect(xx - 2, y0 - 14, 4, 12, t[m.color] || m.color); }
-    const sc = g.scale || {};
+    for (const m of g.marks || []) {
+        const c = t[m.color] || m.color, xx = X(m.value);
+        if (!m.across) { cv.fillRect(xx + SL - 2, y0 - 14, 4, 12, c); continue; }
+        // (x of the slanted line at a height: xx at the bar's bottom, xx + SL at its top)
+        const at = (yy) => xx + SL * (y1 - yy) / (y1 - y0), ya = y0 - 12, yb = y1 + 4;
+        cv.quad([[at(ya) - 5, ya - 2], [at(ya) + 5, ya - 2], [at(yb) + 5, yb + 2], [at(yb) - 5, yb + 2]], t.bg);
+        cv.quad([[at(ya) - 2, ya], [at(ya) + 2, ya], [at(yb) + 2, yb], [at(yb) - 2, yb]], c);
+    }
+    const sc = g.scale || {}, ls = sc.size || 24, ly = y1 + (sc.labelY || 42), lf = { align: 'center', font: 'bold' };
+    const scaleText = (a) => fmt(a / (sc.div || 1), sc.decimals || 0);
+    // the marks' labels: [x, half width, text, colour]; a scale label closer than 8 px to one is left out
+    const mls = (g.marks || []).filter((m) => m.label && isNum(m.value)).map((m) => {
+        const s = m.label === true ? scaleText(m.value) : String(m.label);
+        return [X(m.value), cv.textWidth(s, ls, lf) / 2, s, t[m.color] || m.color];
+    });
     for (let a = min; a <= max + 1e-9; a += step) {
         const xx = X(a), lab = sc.every && Math.abs((a - min) / sc.every - Math.round((a - min) / sc.every)) < 1e-6;
         cv.fillRect(xx - (lab ? 1.5 : 1), y1 + 8, lab ? 3 : 2, lab ? (sc.tick || 12) : 7, lab ? (hot && a >= lim ? t.crit : t.text) : t.tick);
-        if (lab) cv.text(fmt(a / (sc.div || 1), sc.decimals || 0), xx, y1 + (sc.labelY || 42), sc.size || 24, hot && a >= lim ? t.crit : sc.labelColor ? t[sc.labelColor] || sc.labelColor : t.dim, { align: 'center', font: 'bold' });
+        if (!lab) continue;
+        const s = scaleText(a), hw = cv.textWidth(s, ls, lf) / 2;
+        if (mls.some(([mx, mw]) => Math.abs(mx - xx) < mw + hw + 8)) continue;
+        cv.text(s, xx, ly, ls, hot && a >= lim ? t.crit : sc.labelColor ? t[sc.labelColor] || sc.labelColor : t.dim, lf);
     }
+    for (const [mx, , s, c] of mls) cv.text(s, mx, ly, ls, c, lf);
 }
 
 /* ---------------- tiles / readouts ---------------- */
@@ -544,7 +565,8 @@ function gear(cv, t, cx, baseY, g) {
 /**
  * Line chart: axes, grid and labels, then series. g = { xMin, xMax, yMin, yMax, xStep, yStep,
  * xFmt(v), yFmt(v), xUnit, yUnit, series: [{ pts: [[x, y], ...], color, width, fill, dash }],
- * marks: [{ y, color, label }], empty (text when there are no points) }.
+ * marks: [{ y, color, label }], empty (text when there are no points), xGrid (a vertical line at each x
+ * step too, under the series) }.
  */
 function chart(cv, t, x, y, w, h, g) {
     const x0 = g.xMin || 0, x1 = g.xMax == null ? 1 : g.xMax, y0 = g.yMin || 0, y1 = g.yMax == null ? 1 : g.yMax;
@@ -557,6 +579,7 @@ function chart(cv, t, x, y, w, h, g) {
         cv.fillRect(px, Math.round(Y(v)), pw, 1, withAlpha(t.tick, v === y0 ? 0.6 : 0.25));
         cv.text(yf(v), px - 8, Y(v) + 6, 16, t.dim, { align: 'right' });
     }
+    if (g.xGrid) for (let v = x0; v <= x1 + 1e-9; v += xs) cv.fillRect(Math.round(X(v)), py, 1, ph, withAlpha(t.tick, v === x0 ? 0.6 : 0.25));
     for (let v = x0; v <= x1 + 1e-9; v += xs) cv.text(xf(v) + (g.xUnit && v + xs > x1 + 1e-9 ? ' ' + g.xUnit : ''), X(v), py + ph + 20, 16, t.dim, { align: 'center' });
     if (g.yUnit) cv.text(g.yUnit, px - 8, py - 2, 14, t.dim, { align: 'right', font: 'bold' });
     for (const m of g.marks || []) {
@@ -877,16 +900,7 @@ function onColour(c) {
 }
 const BTN_FILL = '#ffffff17', BTN_EDGE = '#ffffff33';
 const SIGNS = { '-': 'minus', '+': 'plus', '<': 'left', '>': 'right', '^': 'up', v: 'down' };
-/** A pressed button, chip or choice lights up this long (pressed: key -> when). */
-const PRESS_MS = 180, pressed = new Map();
-function pressing(key, run) {
-    return () => {
-        pressed.set(key, Date.now());
-        if (onArmed) { onArmed(); setTimeout(onArmed, PRESS_MS + 20); }
-        return run();
-    };
-}
-const lit = (key) => pressed.has(key) && Date.now() - pressed.get(key) < PRESS_MS;
+/** A pressed button, chip, choice or tab runs at once, with no flash: what it changes is what shows it. */
 function button(cv, t, x, y, w, h, label, run, opts) {
     let o = opts || {};
     if (!cv.own) return 0;              // elsewhere the HMI's bar has the button
@@ -915,11 +929,10 @@ function button(cv, t, x, y, w, h, label, run, opts) {
         cv.roundRect(x, y, w, h, r, BTN_FILL);
         cv.strokeRoundRect(x, y, w, h, r, 1, o.color ? withAlpha(o.color, o.busy ? 0.3 : 0.8) : o.busy ? '#ffffff1a' : BTN_EDGE);
     }
-    if (lit(o.key || label)) cv.roundRect(x, y, w, h, r, withAlpha('#ffffff', 0.22));
     const fg = o.primary ? (o.busy ? withAlpha(t.text, 0.6) : t.text) : o.busy ? withAlpha(t.dim, 0.7) : o.color || t.text;
     if (o.glyph) glyph(cv, o.glyph, x + w / 2, y + h / 2, h * 0.2, fg);
     else cv.text(text, x + w / 2, y + h / 2 + size * 0.36, size, fg, opt);
-    if (!o.busy && run) cv.target(x, y, w, h, pressing(o.key || label, run), o.key || label, r);
+    if (!o.busy && run) cv.target(x, y, w, h, run, o.key || label, r);
     return w;
 }
 /** A button's glyph, centred at cx, cy, s px from the centre to its tips. */
@@ -956,12 +969,33 @@ function segment(cv, t, x, y, w, h, items) {
             cv.fillRect(ix + 8, iy + ih - 3, iw - 16, 2, it.busy ? withAlpha(S, 0.5) : S);
         }
         if (i && !it.on && !items[i - 1].on) cv.fillRect(ix, iy + 6, 1, ih - 12, withAlpha('#ffffff', 0.12));
-        if (lit(it.key || it.label)) cv.roundRect(ix, iy, iw, ih, 4, withAlpha('#ffffff', 0.18));
         cv.text(fit(cv, labelText(it.label), size, iw - 16, opt), ix + iw / 2, iy + ih / 2 + size * 0.36, size,
             it.on ? (it.busy ? withAlpha(t.text, 0.6) : t.text) : it.busy ? withAlpha(t.dim, 0.55) : t.dim, opt);
-        if (!it.busy && it.run) cv.target(ix, iy, iw, ih, pressing(it.key || it.label, it.run), it.key || it.label, 4);
+        if (!it.busy && it.run) cv.target(ix, iy, iw, ih, it.run, it.key || it.label, 4);
     });
     return w;
+}
+
+/**
+ * Tabs inside a panel, to pick what it shows (a view, a category), not a setting: drawn like the page's own tabs
+ * in the bar on top, not like buttons: no box, the names in a row with a thin line between them, the chosen one
+ * white, lit from below with a glowing line under it. items = [{ label, run, on, key }]; w: the row's width, split
+ * evenly, or 0: each as wide as its name needs. Drawn where G.button is. Returns the width.
+ */
+function tabs(cv, t, x, y, w, h, items) {
+    if (!cv.own) return 0;
+    const S = t.sel || t.accent, opt = Object.assign({ align: 'center' }, LABEL), size = Math.min(20, Math.max(16, h * 0.46));
+    const ws = items.map((it) => (w ? w / Math.max(1, items.length) : Math.round(cv.textWidth(labelText(it.label), size, opt)) + 44));
+    let ix = x;
+    items.forEach((it, i) => {
+        const iw = ws[i];
+        if (it.on) tabLit(cv, S, ix, y - 6, iw, h + 6, Math.min(32, iw - 16), 3, y + h - 5);
+        if (i) cv.fillRect(Math.round(ix), y + 8, 1, h - 16, withAlpha('#ffffff', 0.12));
+        cv.text(fit(cv, labelText(it.label), size, iw - 16, opt), ix + iw / 2, y + h / 2 + size * 0.36 - 2, size, it.on ? t.text : t.dim, opt);
+        if (it.run) cv.target(ix, y, iw, h, it.run, it.key || it.label, 4);
+        ix += iw;
+    });
+    return ix - x;
 }
 
 /**
@@ -976,7 +1010,6 @@ function chip(cv, t, x, y, w, h, label, n, run, opts) {
     cv.roundRect(x, y, w, h, r, '#ffffff0d');
     if (on) picked(cv, t, x, y, w, h, r, o.busy);
     else cv.strokeRoundRect(x, y, w, h, r, 1, withAlpha('#ffffff', 0.12 * a));
-    if (lit(o.key || label)) cv.roundRect(x, y, w, h, r, withAlpha('#ffffff', 0.18));
     const opt = LABEL, cr = h * 0.22, cx = x + w - cr - 14, cy = y + h / 2, room = w - 2 * cr - 52, txt = labelText(label);
     // a long name a little smaller before it is cut
     let size = Math.min(o.maxSize || 19, h * 0.4);
@@ -987,7 +1020,7 @@ function chip(cv, t, x, y, w, h, label, n, run, opts) {
         cv.circle(cx, cy, cr, withAlpha(S, a));
         if (n !== true) cv.text(String(n), cx, cy + cr * 0.45, cr * 1.15, onColour(S), { align: 'center', font: 'bold' });
     } else cv.arc(cx, cy, cr - 1.5, cr, 0, 360, withAlpha('#ffffff', 0.3 * a));
-    if (!o.busy && run) cv.target(x, y, w, h, pressing(o.key || label, run), o.key || label, r);
+    if (!o.busy && run) cv.target(x, y, w, h, run, o.key || label, r);
     return w;
 }
 /** A picked row of a list: a sweep of the theme's colour from the left, an edge, a glowing mark at its left (dimmed: busy). */
@@ -1015,6 +1048,6 @@ function stripes(cv, t, x, y, w) {
 
 module.exports = {
     BAR_H, TOP, BOTTOM, pageBottom, MARGIN, toMargin, frame, header, layer, onLayerDrop, panel, segBar, radial, needle, ring, bar, stat, readout,
-    shiftLights, gear, chart, table, pill, tyres, gmeter, menuBar, stripes, button, segment, chip, nameCase, picked, halo, glyph, onColour, onConfirm, smooth, hold, niceStep,
+    shiftLights, gear, chart, table, pill, tyres, gmeter, menuBar, stripes, button, segment, tabs, chip, nameCase, picked, halo, glyph, onColour, onConfirm, smooth, hold, niceStep,
     fmt, isNum, clamp, mix, zoneColor, withAlpha, ramp,
 };

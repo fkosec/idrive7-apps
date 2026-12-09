@@ -818,7 +818,8 @@ async function runInner(impl) {
         onScroll(fn) { display.onScroll = fn; },
         /**
          * onLayout(fn): fn() when where the frame goes changed (the renderer came or went, touch routing, the
-         * layout setting): an app that draws only when its data changes draws again then.
+         * layout setting), or a confirm button (G.button confirm) asks or runs out: an app that draws only when its
+         * data changes draws again then.
          */
         onLayout(fn) { display.onLayout(fn); },
         /** The surface to draw one frame on (record.js Recorder, reused): pass it to ui.image. */

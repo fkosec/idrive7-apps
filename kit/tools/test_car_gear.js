@@ -149,6 +149,13 @@ check('Redline asks for it, Engine Config (its own Powertrain watch) doesn\'t', 
     assert(!/'clusterGear'/.test(la), 'live_adjustments');
 });
 
-fs.rmdirSync(dir, { recursive: true });
+// the temp folder and what's in it (fs.rmSync is Node 14.14+; rmdirSync's recursive option is gone in Node 26)
+(function rmTree(p) {
+    let st;
+    try { st = fs.lstatSync(p); } catch (e) { return; }
+    if (!st.isDirectory()) return fs.unlinkSync(p);
+    fs.readdirSync(p).forEach((f) => rmTree(path.join(p, f)));
+    fs.rmdirSync(p);
+})(dir);
 console.log(failed ? 'car gear: ' + failed + ' FAILED' : 'car gear: all ok');
 process.exit(failed ? 1 : 0);

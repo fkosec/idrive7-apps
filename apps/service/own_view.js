@@ -55,10 +55,13 @@ function overview(cv, t, s) {
     const right = s.note ? s.note : next ? 'Next: ' + next.it.name + (next.s.left > 0 ? ' in ' + leftText(next) + ' ' + leftUnit(next) : ', ' + leftText(next) + ' ' + leftUnit(next) + ' overdue') : 'Mark what was done with Mark done';
     cv.text(right, p.x + p.w - 24, 112, s.note ? 19 : 22, s.note ? t.warn : t.text, { align: 'right', font: 'bold' });
     if (!l.length) { G.panel(cv, t, 24, 140, 1552, 372, null); cv.text('No interval set: choose them in Settings', 48, 200, 26, t.dim); return; }
-    const cols = 4, gap = 12, cw = (1552 - gap * (cols - 1)) / cols, rows = Math.ceil(l.length / cols), ch = Math.floor((372 - gap * (rows - 1)) / rows);
+    // (the room below the page, on the car with no bar under it: shared by the rows of cards; the last row's
+    // panels are given without it, G.panel stretches them by it)
+    const ex = G.pageBottom(cv) - G.BOTTOM;
+    const cols = 4, gap = 12, cw = (1552 - gap * (cols - 1)) / cols, rows = Math.ceil(l.length / cols), ch = Math.floor((372 + ex - gap * (rows - 1)) / rows);
     l.forEach((x, i) => {
         const cx = 24 + (i % cols) * (cw + gap), cy = 140 + Math.floor(i / cols) * (ch + gap), c = colOf(t, x.s);
-        G.panel(cv, t, cx, cy, cw, ch, x.it.name);
+        G.panel(cv, t, cx, cy, cw, Math.floor(i / cols) === rows - 1 ? ch - ex : ch, x.it.name);
         if (i === s.sel) cv.strokeRoundRect(cx, cy, cw, ch, 14, s.armed ? 4 : 3, s.armed ? t.warn : t.accent);
         if (cv.own && s.act) cv.target(cx, cy, cw, ch, () => s.act.pick(i), 'own-card-' + x.it.key, 14);
         const r = Math.min(48, ch * 0.28), rx2 = cx + 22 + r, ry = cy + ch * 0.56;
@@ -90,9 +93,12 @@ function history(cv, t, s) {
     const l = s.l, all = [];
     ITEMS.forEach((it) => { const r = record(s.store, it.key); if (r) r.history.forEach((h) => all.push({ it, h })); });
     all.sort((a, b) => b.h.at - a.h.at);
+    // (the room below the page, on the car with no bar under it: a row more where one fits, the chart taller,
+    // the note line down with the panels' bottom)
+    const ex = G.pageBottom(cv) - G.BOTTOM;
     G.panel(cv, t, 24, 44, 640, 468, 'Every service marked (' + all.length + ')');
     G.table(cv, t, 48, 92, 592, [{ label: 'Date', w: 170 }, { label: 'Item', w: 260 }, { label: 'Odometer', w: 162, align: 'right' }],
-        all.slice(0, 9).map((x) => [day(x.h.at), { text: x.it.name, color: x.it === (l[s.sel] && l[s.sel].it) ? 'accent' : null }, G.isNum(x.h.km) ? km(x.h.km) + ' km' : '']),
+        all.slice(0, 9 + Math.floor(ex / 40)).map((x) => [day(x.h.at), { text: x.it.name, color: x.it === (l[s.sel] && l[s.sel].it) ? 'accent' : null }, G.isNum(x.h.km) ? km(x.h.km) + ' km' : '']),
         { rowH: 40, size: 20, empty: 'Nothing marked yet: Mark done' });
     const x = l[s.sel], it = x && x.it, r = it && record(s.store, it.key), hist = r ? r.history : [];
     G.panel(cv, t, 680, 44, 896, 468, it ? it.name + ': between services' : 'Between services');
@@ -109,7 +115,7 @@ function history(cv, t, s) {
         cv.text(cv.own ? 'Choose another item on Overview.' : 'Next item chooses another item.', 704, 220, 18, t.dim);
         return;
     }
-    const bx = 760, bw = 780, by = 110, bh = 330, top = Math.max(x.every, ...gaps.map((g) => g.v)) * 1.15;
+    const bx = 760, bw = 780, by = 110, bh = 330 + ex, top = Math.max(x.every, ...gaps.map((g) => g.v)) * 1.15;
     const Y = (v) => by + bh - v / top * bh, step = G.niceStep(top, 4);
     for (let v = 0; v <= top; v += step) {
         cv.fillRect(bx, Math.round(Y(v)), bw, 1, withAlpha(t.tick, v ? 0.25 : 0.6));
@@ -124,17 +130,20 @@ function history(cv, t, s) {
     });
     cv.fillRect(bx, Math.round(Y(x.every)), bw, 2, t.crit);
     cv.text('your interval ' + (it.unit === 'km' ? km(x.every) : x.every) + ' ' + unit, bx + bw, Y(x.every) - 8, 16, t.crit, { align: 'right', font: 'bold' });
-    cv.text('Green: done in time. Yellow: later than the interval. The last bar: since the last service.', 704, 496, 16, t.dim);
+    cv.text('Green: done in time. Yellow: later than the interval. The last bar: since the last service.', 704, 496 + ex, 16, t.dim);
 }
 
 /* Driving: since each item's last service, how it was driven and what that means for it (an estimate). */
 function driving(cv, t, s) {
     const l = s.l, items = l.filter((x) => Wear.ITEM_RULES[x.it.key]);
     const x = l[s.sel], w = x ? s.wearOf(x.it, x.done) : null;
+    // (the room below the page, on the car with no bar under it: the rows spread, the note lines down with the bottom)
+    const ex = G.pageBottom(cv) - G.BOTTOM;
     G.panel(cv, t, 24, 44, 600, 468, 'Extra wear since each service');
     if (!items.length) cv.text('No item with a driving factor is followed: Settings', 48, 130, 20, t.dim);
-    items.slice(0, 6).forEach((y, i) => {
-        const e = s.wearOf(y.it, y.done), yy = 104 + i * 62, on = y === x;
+    const shown = items.slice(0, 6), pitch = Math.max(62, Math.min(80, Math.floor((362 + ex) / Math.max(1, shown.length))));
+    shown.forEach((y, i) => {
+        const e = s.wearOf(y.it, y.done), yy = 104 + i * pitch, on = y === x;
         if (on) cv.roundRect(36, yy - 8, 576, 56, 8, withAlpha(t.accent, 0.16));
         if (cv.own && s.act) cv.target(36, yy - 8, 576, 56, () => s.act.pick(l.indexOf(y)), 'own-wear-' + y.it.key, 8);
         cv.text(y.it.name, 52, yy + 14, 20, on ? t.text : t.dim, { font: 'bold' });
@@ -143,7 +152,7 @@ function driving(cv, t, s) {
         if (e.enough) cv.roundRect(52, yy + 26, Math.max(8, 540 * e.extra / Wear.CAP), 10, 5, e.extra >= 20 ? t.warn : e.extra >= 5 ? t.accent : GO);
         if (e.enough) cv.text('+' + Math.round(e.extra) + ' %', 52 + Math.max(8, 540 * e.extra / Wear.CAP) + 8, yy + 36, 15, t.text, { font: 'bold' });
     });
-    cv.text('Bar: extra wear, up to +' + Wear.CAP + ' %. ' + (cv.own ? 'Tap one to see why.' : 'Next item picks one.'), 48, 496, 16, t.dim);
+    cv.text('Bar: extra wear, up to +' + Wear.CAP + ' %. ' + (cv.own ? 'Tap one to see why.' : 'Next item picks one.'), 48, 496 + ex, 16, t.dim);
 
     const p = G.panel(cv, t, 640, 44, 936, 468, x ? x.it.name + ': since ' + (x.done ? day(x.done.at) : 'recording began') : 'How it was driven');
     if (!x) return;
@@ -161,7 +170,7 @@ function driving(cv, t, s) {
     G.readout(cv, t, 920, 94, { label: 'Counts as about', text: km(w.wearKm), unit: 'km', size: 40, labelSize: 14, color: w.extra >= 20 ? t.warn : t.accent });
     G.readout(cv, t, 1200, 94, { label: 'Extra wear', text: '+' + Math.round(w.extra), unit: '%', size: 40, labelSize: 14, color: w.extra >= 20 ? t.warn : w.extra >= 5 ? t.accent : GO });
     G.readout(cv, t, 1420, 94, { label: 'Drives', text: String(w.drives), size: 40, labelSize: 14 });
-    const rh = Math.min(52, Math.floor(260 / w.parts.length));
+    const rh = Math.min(52 + Math.floor(ex / w.parts.length), Math.floor((260 + ex) / w.parts.length));
     w.parts.forEach((q, i) => {
         const y = 180 + i * rh, bx = 880, bw = 560, c = q.extra >= q.rule.cap * 0.6 ? t.warn : q.extra > 0 ? t.accent : GO;
         cv.text(q.rule.name, 664, y + 22, 20, q.extra > 0.5 ? t.text : t.dim, { font: 'bold' });
@@ -172,8 +181,8 @@ function driving(cv, t, s) {
         cv.text(q.extra > 0.5 ? '+' + Math.round(q.extra) + ' %' : 'normal', p.x + p.w - 24, y + 22, 20, c, { align: 'right', font: 'bold' });
     });
     const why = w.parts.filter((q) => q.extra > 0.5).sort((a, b) => b.extra - a.extra).slice(0, 2);
-    cv.text(why.length ? why.map((q) => q.rule.text).join(' ') : 'Nothing unusual: this driving is easy on it.', 664, 462, 17, why.length ? t.text : GO);
-    cv.text('White tick: what counts as normal. An estimate from common maintenance guidance, not BMW data.', 664, 496, 15, t.dim);
+    cv.text(why.length ? why.map((q) => q.rule.text).join(' ') : 'Nothing unusual: this driving is easy on it.', 664, 462 + ex, 17, why.length ? t.text : GO);
+    cv.text('White tick: what counts as normal. An estimate from common maintenance guidance, not BMW data.', 664, 496 + ex, 15, t.dim);
 }
 
 function draw(cv, t, view, s) {

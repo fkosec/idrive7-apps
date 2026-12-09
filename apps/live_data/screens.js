@@ -198,9 +198,10 @@ const FULL = {
         cv.text(fit(cv, 'Tap or press here to choose its value', 22, b.w - 40), b.x + b.w / 2, b.y + b.h / 2 + 20, 22, t.dim, { align: 'center' });
     },
     dial(cv, t, G, s, b, fit) {
-        G.panel(cv, t, b.x, b.y, b.w, b.h, fit(cv, s.name, 26, b.w - 36, { font: 'bold' }));
-        const r = Math.max(60, Math.min(b.w / 2 - 40, (b.h - 70) / 2 - 8));
-        G.radial(cv, t, b.x + b.w / 2, b.y + 60 + (b.h - 60) / 2, r, {
+        // (sized and centred in the panel as drawn: one down to the page's bottom grows with the room below it)
+        const p = G.panel(cv, t, b.x, b.y, b.w, b.h, fit(cv, s.name, 26, b.w - 36, { font: 'bold' }));
+        const r = Math.max(60, Math.min(b.w / 2 - 40, (p.h - 70) / 2 - 8));
+        G.radial(cv, t, b.x + b.w / 2, b.y + 60 + (p.h - 60) / 2, r, {
             value: valueOf(s), min: s.sc.min, max: s.sc.max, zones: s.sc.zones, decimals: s.d, peak: s.peak, showPeak: false,
             unit: s.u, tickDiv: s.sc.div, tickDecimals: s.sc.div ? 0 : s.sc.max - s.sc.min < 5 ? 1 : 0, limit: s.sc.red,
         });

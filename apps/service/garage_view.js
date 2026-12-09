@@ -30,31 +30,36 @@ const lines = (cv, t, list, x, y, gap) => list.forEach((l, i) => cv.text(l, x, y
 /* ---------- Fuel ---------- */
 function fuel(cv, t, s) {
     const g = s.g, l = s.live, now = s.now;
+    // (the room below the page, on the car with no bar under it: the chart grows by it, the note lines go down)
+    const ex = G.pageBottom(cv) - G.BOTTOM;
     G.panel(cv, t, 24, 44, 560, 468, 'Tank now');
     G.readout(cv, t, 48, 96, { label: 'in the tank', value: l.tank, unit: 'l', size: 56, labelSize: 14 });
     G.readout(cv, t, 300, 96, { label: 'range', value: l.range, unit: 'km', size: 56, labelSize: 14 });
     const p = g.pending;
+    // the refuel card (or the lines in its place) in the middle between the readouts and the note line
+    const dy = 34 + Math.floor(ex / 2);
     if (p) {
-        cv.roundRect(44, 200, 520, 186, 12, withAlpha(GO, 0.12));
-        cv.strokeRoundRect(44, 200, 520, 186, 12, 2, withAlpha(GO, 0.8));
-        cv.text('Refuel seen', 64, 230, 15, GO, { font: 'bold', spacing: 0.3 });
-        cv.text('+' + p.litres + ' l', 64, 284, 48, t.text, { font: 'num' });
-        cv.text(p.before + ' l > ' + p.after + ' l, ' + ago(p.at, now) + (isNum(p.km) ? ', at ' + sp(p.km) + ' km' : ''), 220, 274, 17, t.dim);
+        cv.roundRect(44, 200 + dy, 520, 186, 12, withAlpha(GO, 0.12));
+        cv.strokeRoundRect(44, 200 + dy, 520, 186, 12, 2, withAlpha(GO, 0.8));
+        cv.text('Refuel seen', 64, 230 + dy, 15, GO, { font: 'bold', spacing: 0.3 });
+        cv.text('+' + p.litres + ' l', 64, 284 + dy, 48, t.text, { font: 'num' });
+        cv.text(p.before + ' l > ' + p.after + ' l, ' + ago(p.at, now) + (isNum(p.km) ? ', at ' + sp(p.km) + ' km' : ''), 220, 274 + dy, 17, t.dim);
         cv.text('Saved as ' + [s.brand && s.brand !== 'none' ? brandName(s.spec, s.brand) : '', s.octane > 0 ? s.octane + ' octane' : ''].filter(Boolean).concat(['refuel']).join(' ')
-            + ' (station and octane: Settings)', 64, 318, 17, t.text, { font: 'bold' });
+            + ' (station and octane: Settings)', 64, 318 + dy, 17, t.text, { font: 'bold' });
         if (cv.own && s.act) {
-            G.button(cv, t, 64, 334, 230, 44, 'Save refuel', s.act.save, { primary: true, key: 'gl-save' });
-            G.button(cv, t, 310, 334, 230, 44, 'Not a refuel', s.act.drop, { confirm: true, key: 'gl-drop' });
-        } else cv.text(s.armed === 'drop' ? 'Press Next item again: it was not a refuel' : 'Reset service saves it. Next item twice: it was not a refuel.', 64, 356, 16, s.armed === 'drop' ? t.warn : t.dim);
-    } else lines(cv, t, ['No refuel waiting.', 'After filling up while parked it shows here', 'by itself; one tap saves it.'], 48, 240, 30);
+            G.button(cv, t, 64, 334 + dy, 230, 44, 'Save refuel', s.act.save, { primary: true, key: 'gl-save' });
+            G.button(cv, t, 310, 334 + dy, 230, 44, 'Not a refuel', s.act.drop, { confirm: true, key: 'gl-drop' });
+        } else cv.text(s.armed === 'drop' ? 'Press Next item again: it was not a refuel' : 'Reset service saves it. Next item twice: it was not a refuel.', 64, 356 + dy, 16, s.armed === 'drop' ? t.warn : t.dim);
+    } else lines(cv, t, ['No refuel waiting.', 'After filling up while parked it shows here', 'by itself; one tap saves it.'], 48, 240 + dy, 30);
     const last = g.fuel[g.fuel.length - 1];
-    cv.text(g.fuel.length + ' refuels saved' + (last ? ', the last ' + ago(last.at, now) : ''), 48, 494, 16, t.dim);
+    cv.text(g.fuel.length + ' refuels saved' + (last ? ', the last ' + ago(last.at, now) : ''), 48, 494 + ex, 16, t.dim);
 
     const rows = consumption(g.fuel), shown = rows.filter((r) => isNum(r.perHundred)).slice(-12), brands = byBrand(rows);
     G.panel(cv, t, 600, 44, 976, 468, 'Consumption per tank');
     if (!shown.length) { lines(cv, t, ['Two refuels are needed for the first number.', 'Each tank: litres put in against the km since the refuel before.'], 624, 140, 32); return; }
     const top = Math.max(10, Math.ceil(Math.max.apply(null, shown.map((r) => r.perHundred)) + 1));
-    const c = G.chart(cv, t, 616, 100, 600, 300, { padTop: 22, xMin: 0, xMax: shown.length, xStep: shown.length, xFmt: () => '', yMin: 0, yMax: top, yStep: 2, series: [] });
+    // (down to 40 px over the note line: the date labels under it)
+    const c = G.chart(cv, t, 616, 100, 600, 340 + ex, { padTop: 22, xMin: 0, xMax: shown.length, xStep: shown.length, xFmt: () => '', yMin: 0, yMax: top, yStep: 2, series: [] });
     cv.text('l/100 km', c.px - 8, c.py - 12, 14, t.dim, { align: 'right', font: 'bold' });
     const slot = c.pw / shown.length, bw = Math.min(30, slot * 0.6), mean = shown.reduce((a, r) => a + r.perHundred, 0) / shown.length;
     shown.forEach((r, i) => {
@@ -74,7 +79,7 @@ function fuel(cv, t, s) {
         cv.text(b.avg.toFixed(1) + ' (' + b.n + ')', 1248 + w, y + 36, 14, t.text);
     });
     if (brands.length > 1) cv.text(brandName(s.spec, brands[0].brand) + ': ' + (brands[brands.length - 1].avg - brands[0].avg).toFixed(1) + ' l/100 km less than ' + brandName(s.spec, brands[brands.length - 1].brand), 1240, 148 + Math.min(6, brands.length) * 52, 15, GO);
-    cv.text('Litres put in against the km since the refuel before: right when you fill up the same way each time.', 624, 494, 15, t.dim);
+    cv.text('Litres put in against the km since the refuel before: right when you fill up the same way each time.', 624, 494 + ex, 15, t.dim);
 }
 
 /* ---------- Parts ---------- */
@@ -103,12 +108,14 @@ function parts(cv, t, s) {
     G.panel(cv, t, 24, 280, 1100, 232, 'Latest');
     const rows = list.slice(-4).reverse().map((p) => [date(p.at), p.type, isNum(p.km) ? sp(p.km) + ' km' : '--', isNum(p.km) && isNum(odo) ? sp(odo - p.km) + ' km ago' : ago(p.at, s.now)]);
     G.table(cv, t, 48, 330, 1060, [{ label: 'Date', w: 200 }, { label: 'Part', w: 400, font: 'bold' }, { label: 'Odometer', w: 220, align: 'right' }, { label: 'Since', w: 240, align: 'right' }], rows, { rowH: 38, size: 19, empty: 'None yet' });
+    // (the room below the page: Note it and its hint down with the panel's bottom)
+    const ex = G.pageBottom(cv) - G.BOTTOM;
     G.panel(cv, t, 1140, 280, 436, 232, 'Note a part or care');
     cv.text(s.partType, 1164, 360, 26, t.text, { font: 'bold' });
     cv.text('chosen in Settings > Noted in Garage', 1164, 388, 15, t.dim);
     cv.text('done today' + (isNum(odo) ? ' at ' + sp(odo) + ' km' : ''), 1164, 418, 17, t.text);
-    if (cv.own && s.act) G.button(cv, t, 1164, 436, 388, 48, 'Note it', s.act.part, { confirm: true, primary: true, key: 'gl-part' });
-    else cv.text(s.armed === 'part' ? 'Press Reset service again to note it' : 'Reset service twice: note it', 1164, 470, 17, s.armed === 'part' ? t.warn : t.dim);
+    if (cv.own && s.act) G.button(cv, t, 1164, 436 + ex, 388, 48, 'Note it', s.act.part, { confirm: true, primary: true, key: 'gl-part' });
+    else cv.text(s.armed === 'part' ? 'Press Reset service again to note it' : 'Reset service twice: note it', 1164, 470 + ex, 17, s.armed === 'part' ? t.warn : t.dim);
 }
 
 /* ---------- Milestones ---------- */
@@ -140,10 +147,10 @@ const VIEWS = { fuel, parts, milestones };
 function draw(cv, t, view, s) {
     (VIEWS[view] || fuel)(cv, t, s);
     if (s.note) {
-        const w = Math.min(900, cv.textWidth(s.note, 18) + 48), x = 800 - w / 2;
-        cv.roundRect(x, 462, w, 40, 10, withAlpha('#000000', 0.8));
-        cv.strokeRoundRect(x, 462, w, 40, 10, 1.5, t.accent);
-        cv.text(s.note, 800, 488, 18, t.text, { align: 'center', font: 'bold' });
+        const w = Math.min(900, cv.textWidth(s.note, 18) + 48), x = 800 - w / 2, ex = G.pageBottom(cv) - G.BOTTOM;
+        cv.roundRect(x, 462 + ex, w, 40, 10, withAlpha('#000000', 0.8));
+        cv.strokeRoundRect(x, 462 + ex, w, 40, 10, 1.5, t.accent);
+        cv.text(s.note, 800, 488 + ex, 18, t.text, { align: 'center', font: 'bold' });
     }
 }
 

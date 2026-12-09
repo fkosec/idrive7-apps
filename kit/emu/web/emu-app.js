@@ -17,6 +17,7 @@ const stage = $('#stage');
 let gfx = null, gfxErr = null, gfxMod = null, gfxApp = null, gfxGen = 0, errSeen = 0;
 let pending = null;         // bytes that come while a new renderer is being made wait for it
 let awaitReset = false;     // a replay was asked for: bytes before its 'reset' are dropped
+let booted = false;         // the page is set up (overlay() may run)
 const gfxLog = (l) => (s) => addLog([[l, 'renderer: ' + s]]);
 async function newGfx(app, replayAfter) {
   const gen = ++gfxGen;
@@ -31,6 +32,7 @@ async function newGfx(app, replayAfter) {
   gfx = g;
   const q = pending; pending = null;
   if (replayAfter) { awaitReset = true; send({ t: 'replay' }); } else q.forEach(onBinary);
+  if (booted) overlay();       // (made, or it failed: "Renderer not built" now)
 }
 /** a new renderer with the connection so far (the server replays it) */
 function renew(why) { addLog([['warn', 'renderer: ' + why + ': starting a new one']]); newGfx(gfxApp, true); }
@@ -158,7 +160,8 @@ function overlay() {
   if (S.status === 'disconnected') html = '<div>Emulator not running</div><div class="mono">node kit/tools/emu.js &lt;app&gt;</div>';
   else if (S.status === 'exited') html = '<div>The app exited</div><div class="mono">see the log; save a file or press Restart</div>';
   else if (S.closed) html = null;                // (the HMI's app picker shows)
-  else if (!gfx) {
+  // (no renderer: not while a new one is being made - for another app, every switch - only once that failed)
+  else if (!gfx && !pending) {
     const top = Object.entries(rx.types).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([t, n]) => `${NAMES[t] || t} ${n}`).join(' · ');
     html = '<div>Renderer not built</div><div class="mono">kit/emu/web/gfx/mgu-gfx.js: ' + esc(gfxErr ? String(gfxErr.message || gfxErr).slice(0, 140) : '') +
       '</div><div class="mono">received ' + rx.msgs + ' messages, ' + rx.frames + ' frames, ' + kb(rx.bytes) + (top ? '<br>' + top : '') + '</div>';
@@ -538,6 +541,7 @@ setInterval(clock, 10000); clock();
 
 buildSignals();
 layout();
+booted = true;
 connect();
 requestAnimationFrame(raf);
 stage.focus();

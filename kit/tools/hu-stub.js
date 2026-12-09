@@ -130,6 +130,21 @@ function headUnit(stage, o) {
         } catch (e) { log.warn('kit rows: ' + e); }
     }
 
+    /**
+     * On the car the user opens an app that is running already: the renderer has placed it, and its frames on
+     * opening are the renderer's. Opened at once here, its first frames went to the HMI's own image, laid out for the
+     * HMI's smaller page box (its own tab row, no header), which showed until the renderer's picture came. So the
+     * screen opens once the renderer has placed the app (or after 2 s: no renderer, the software path).
+     */
+    const placed = () => new Promise((res) => {
+        const t0 = Date.now();
+        const look = () => {
+            const g = display && display.gpu;
+            if (!g || (g.ready && display.place) || Date.now() - t0 > 2000) res(); else setTimeout(look, 20);
+        };
+        look();
+    });
+
     hu.start = () => {
         const realLoad = Module._load;
         const run = live ? async (impl) => {
@@ -137,7 +152,8 @@ function headUnit(stage, o) {
             try { await wireSettings(src, kitDir, spec, hu.settingsRows)(ctx); } catch (e) { log.error('settings screen', e); }
             try { await impl.start(ctx); } catch (e) { log.error('app start', e); }
             log.info('initialized');
-            if (!o.closed) ui.open(main);           // (closed: started in the background, as after the user left it)
+            // (closed: started in the background, as after the user left it)
+            if (!o.closed) { await placed(); ui.open(main); }
             return ctx;
         } : async (impl) => impl.start(ctx);
         Module._load = function (req) {
@@ -320,14 +336,22 @@ function runLive(stage, dataDir) {
         const s = softCv; softCv = null;
         try { send({ t: 'soft', name: s.name, png: (Buffer.isBuffer(s.cv) ? s.cv : s.cv.png()).toString('base64') }); } catch (e) { log.warn('soft image: ' + e); }
     };
-    const hu = headUnit(stage, {
+    let hu = null;                      // (the stub's image may come while headUnit makes the display)
+    hu = headUnit(stage, {
         live: true, dataDir, log, closed: process.env.MGU_EMU_CLOSED === '1',
-        image: (name, cv) => { softCv = { name, cv }; if (!softTimer) softTimer = setTimeout(flushSoft, Math.max(0, softT + 250 - Date.now())); return Promise.resolve(); },
+        // (none of the app's screens shown: the page shows no image of it, and an image kept back cannot be one the
+        // HMI shows for a moment after opening, until the next one comes past the 250 ms between two)
+        image: (name, cv) => { softCv = { name, cv }; if (!softTimer && hu && hu.stack.length) softTimer = setTimeout(flushSoft, Math.max(0, softT + 250 - Date.now())); return Promise.resolve(); },
     });
     const { spec, settings, ui } = hu;
     const values = () => Object.assign({}, settings.values);
     settings.onChange(() => send({ t: 'settings', values: values() }));
-    hu.on('screens', (stack) => { send({ t: 'screens', stack }); focus(null); });
+    hu.on('screens', (stack) => {
+        send({ t: 'screens', stack }); focus(null);
+        // a screen opened: the image kept back goes now, unless the app draws a new one first (the display's plain
+        // background, the renderer having the screen)
+        if (stack.length && softCv && !softTimer) { softT = 0; softTimer = setTimeout(flushSoft, 50); }
+    });
     hu.on('hmiscreen', (n) => send({ t: 'note', s: n === 'SETTINGS' ? 'The HMI\'s own settings screen opens here on the car: the panel has the settings.' : 'The HMI screen ' + n + ' is not drawn here.' }));
     send({ t: 'spec', spec: { id: spec.id, title: spec.title, version: spec.version, settings: spec.settings || [], screens: spec.screens || [] }, values: values() });
 

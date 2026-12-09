@@ -50,7 +50,7 @@ const PAGE = { w: 1600, h: 520 };
 const PAGER = ['BTN_PAGE', 'BTN_PREV'];
 // px between the header (and the screen's bottom) and a page with no bar under it
 const PAGE_GAP = 6;
-const PRESS_MS = 480, PRESS_FPS = 30;        // a press: lit and its ring this long, drawn this often (_press)
+const PRESS_MS = 300, PRESS_FPS = 30;        // a bar button's press: lit this long, drawn this often (_press)
 
 /* HMI geometry on the 1920 x 720 centre display (measured on the unit's HMI) */
 const HMI7 = {
@@ -89,6 +89,8 @@ const FULL = {
     src: { x: 12, y: 38, w: 1576, h: 482 },
 };
 const LAYOUTS = ['full', 'standard'];
+/** a frame drawn for placement a draws the same at b (the page's own oy may differ: _reach moves it) */
+const samePlace = (a, b) => !!(a && b) && ['x', 'y', 'w', 'h', 'scale', 'ox', 'full'].every((k) => a[k] === b[k]);
 // FrontCCU by name (the SDK's) or number: the push button pressed, and the tilts (display.js TILT's numbers)
 const CCU_PRESS = { KEINE_BETAETIGUNG: 0, DREHGEBER_KURZ_GEDRUECKT: 1, DREHGEBER_LANG_GEDRUECKT: 2 };
 const CCU_TILT = { MITTELSTELLUNG: 0, NORD_KURZ_GEDRUECKT: 1, NORD_LANG_GEDRUECKT: 2, OST_KURZ_GEDRUECKT: 4, OST_LANG_GEDRUECKT: 5,
@@ -118,7 +120,10 @@ class Display {
         this.ccuLast = null;                         // last controller state (knob counter, press, push), the renderer's
         this.ccuCarLast = null;                      // the same from the car's own messages (FrontCCU)
         this.ownHidden = new Set();                  // more bar buttons left out where the kit runs the screen (hideButton)
-        G.onConfirm(() => { this.lastWords = null; this.tickHandlers.forEach((fn) => fn()); });   // a reset asks / runs out
+        // a reset asks / runs out: its button turns to Confirm and back. An app that draws only on changes (ctx.onLayout:
+        // Ambient config, Service, Fault Scanner, Live Data) is asked to draw again too, else the button stayed as it
+        // was and a second press was not asked for
+        G.onConfirm(() => { this.lastWords = null; this._layoutChanged(); this.tickHandlers.forEach((fn) => fn()); });
         const canvasScreens = (spec.screens || []).filter((s) => s.kind === 'canvas');
         this.screen = canvasScreens[0] || null;
         if (!this.screen) return;
@@ -800,7 +805,7 @@ class Display {
         this.lastSent = now;
         this.gpu.frame(out);
         this.lastWords = Buffer.from(Buffer.from(w.buffer, w.byteOffset, w.byteLength));
-        this._keep(name, out, softImage);
+        this._keep(name, out, softImage, this.place);
         this._stats();
     }
 
@@ -819,9 +824,10 @@ class Display {
         return o;
     }
 
-    /** A bar button or page target pressed (key): lit, then a ring spreading from it and fading over PRESS_MS, drawn
-     * again at PRESS_FPS meanwhile (_compose). */
+    /** A bar button pressed (key): lit a moment, drawn again at PRESS_FPS meanwhile (_compose). A page button or row
+     * ('tgt:'): nothing, no animation: what it changes shows it (2026-12-09). */
     _press(key) {
+        if (String(key).indexOf('tgt:') === 0) return;
         this.pressed = key; this.pressedT = Date.now();
         clearInterval(this.pressTimer);
         this._repaint();
@@ -841,17 +847,27 @@ class Display {
         if (this.place.oy !== oy && this.chromeRec) this._claimTabs(this.chromeRec.tabRects, null);
     }
 
-    /** Remember the last frame: resent as keepalive, or drawn in software when the GPU goes. */
-    _keep(name, r, softImage) {
+    /**
+     * Remember the last frame: resent as keepalive, or drawn in software when the GPU goes. place: the placement it
+     * was drawn for (null: the HMI's own image, the software path).
+     */
+    _keep(name, r, softImage, place) {
         const words = new Uint32Array(r.words());
         this.last = {
-            name, softImage, w: r.w, h: r.h,
+            name, softImage, w: r.w, h: r.h, place: place ? Object.assign({}, place) : null,
             frame: { words: () => words, atlases: new Set(r.atlases), ramps: new Set(r.ramps), layersUsed: new Set(r.layersUsed || []), images: new Set(r.images || []) },
         };
         if (!this.keepTimer) {
             this.keepTimer = setInterval(() => {
-                // apps that draw only on changes still send a frame every second (renderer watchdog)
-                if (this.last && this.active() && Date.now() - this.lastSent >= 1000) { this.lastSent = Date.now(); this.gpu.frame(this.last.frame); }
+                // apps that draw only on changes still send a frame every second (renderer watchdog). Not a frame
+                // drawn for another placement (the HMI's own image from before the renderer came: on the renderer it
+                // showed in the wrong layout and size, with no claims, until the app drew again - Ambient config
+                // opened so): the app is asked to draw again instead, once (ctx.onLayout)
+                const L = this.last;
+                if (L && this.active() && Date.now() - this.lastSent >= 1000) {
+                    if (samePlace(L.place, this.place)) { this.lastSent = Date.now(); this.gpu.frame(L.frame); }
+                    else if (!L.asked) { L.asked = true; this._layoutChanged(); }
+                }
                 this._softIfNoTick();
             }, 500);
             if (this.keepTimer.unref) this.keepTimer.unref();
@@ -909,16 +925,9 @@ class Display {
             c.strokeRoundRect(ft.x + 1, ft.y + 7, ft.w - 2, ft.h - 14, 12, 5, G.withAlpha(t.sel || t.accent, 0.28));
             c.strokeRoundRect(ft.x + 4, ft.y + 10, ft.w - 8, ft.h - 20, 10, 2.5, t.sel || t.accent);
         }
-        // the page button (or row) the controller is on, and one just pressed
+        // the page button (or row) the controller is on
         const k = pl.scale, onPage = (key) => !this.sheet && key && (this.pageTargets || []).find((q) => 'tgt:' + q.key === key);
-        const age = Date.now() - this.pressedT, pt = onPage(this.focusKey), pp = age < PRESS_MS && onPage(this.pressed);
-        if (pp) {
-            // lit at once and fading; a ring in the selection colour spreading from it and fading (as the Store's)
-            const px = pp.x * k + pl.ox, py = pp.y * k + pl.oy, pw = pp.w * k, ph = pp.h * k, pr = (pp.r != null ? pp.r : pp.h / 2) * k;
-            const f = age / PRESS_MS, d = (2 + 14 * f) * k;
-            c.roundRect(px, py, pw, ph, pr, G.withAlpha(t.sel || t.accent, 0.35 * (1 - f)));
-            c.strokeRoundRect(px - d, py - d, pw + 2 * d, ph + 2 * d, pr + d, (3 * (1 - f) + 1) * k, G.withAlpha(t.sel || t.accent, 0.7 * (1 - f)));
-        }
+        const pt = onPage(this.focusKey);
         // the controller on a page that scrolls: a frame round the page; on a list (cv.scroll = { y, bar }) its
         // scroll bar in the colour of the selection (bar: where the page drew it, so it moves with the list)
         const sb = this.focusKey === 'scroll' && !this.sheet && this.pageScroll;

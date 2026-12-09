@@ -64,11 +64,11 @@ function drawSequencer(cv, t, s) {
     G.panel(cv, t, 24, 44, 1112, 468, 'Sequence: ' + p.name + ', ' + p.beatMs + ' ms a beat');
     s.presets.forEach((q, i) => {
         const x = 44 + i * 178, on = i === s.slot;
-        cv.roundRect(x, 102, 168, 32, 8, on ? withAlpha(t.accent, 0.35) : withAlpha('#ffffff', 0.06));
-        cv.text((i + 1) + ' ' + q.name, x + 84, 124, 16, on ? t.text : t.dim, { align: 'center', font: 'bold' });
-        if (cv.target && cv.own) cv.target(x, 102, 168, 32, () => s.pick(i), 'seq-slot' + i, 8);
+        cv.roundRect(x, 108, 168, 32, 8, on ? withAlpha(t.accent, 0.35) : withAlpha('#ffffff', 0.06));
+        cv.text((i + 1) + ' ' + q.name, x + 84, 130, 16, on ? t.text : t.dim, { align: 'center', font: 'bold' });
+        if (cv.target && cv.own) cv.target(x, 108, 168, 32, () => s.pick(i), 'seq-slot' + i, 8);
     });
-    const gx = 220, gy = 146, cw = 52, rh = 27;
+    const gx = 220, gy = 154, cw = 52, rh = 27;
     LIGHTS.forEach((l, r) => {
         const y = gy + r * rh;
         cv.text(l[1], gx - 12, y + 19, 15, t.dim, { align: 'right' });
@@ -85,7 +85,7 @@ function drawSequencer(cv, t, s) {
     cv.text('Tap a cell to switch that light in that beat. Saved by itself.', 44, 494, 17, t.dim);
     G.button(cv, t, 896, 462, 220, 44, s.effectName ? 'Effect: ' + s.effectName : 'Effect', s.effect, { key: 'seq-effect', busy: s.playing });
     G.panel(cv, t, 1152, 44, 424, 468, s.playing ? 'Playing on the car' : 'Preview');
-    carView(cv, t, 1160, 100, 408, 290, s.lit, {});
+    carView(cv, t, 1160, 108, 408, 286, s.lit, {});
     cv.text('Only for use on private property.', 1172, 404, 16, t.warn, { font: 'bold' });
     G.button(cv, t, 1172, 414, 186, 50, s.playing ? 'Stop' : 'Play', s.playing ? s.stop : s.play,
         { primary: true, color: s.playing ? t.crit : null, confirm: !s.playing, busy: !s.playing && !!s.blocked, key: 'seq-play' });

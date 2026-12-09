@@ -225,20 +225,26 @@ mgu.run({
             G.segBar(cv, t, 24, y, 880, h, {
                 label, value: T(val), unit: tU(), decimals: 0, min: T(0), max: T(150), step: st, scale: { every: st * 2.5 },
                 zones: [{ from: T(120), to: T(135), color: 'warn' }, { from: T(135), to: T(160), color: 'crit' }],
-                ramp: 'hot', limit: T(120), marks: [{ value: T(warm), color: GO }],
+                ramp: 'hot', limit: T(120), marks: [{ value: T(warm), color: GO, across: true, label: true }],
             });
         }
 
-        /** The same in a lower panel (three of them with the gearbox): a thinner bar, smaller scale and number. */
+        /**
+         * The same in a lower panel (three of them with the gearbox): a thinner bar, smaller scale and number. The
+         * scale's labels end 12 px over the panel's bottom (they ended 4 px over it; G.MARGIN's 22 left too much room
+         * under the thin scale, next to the big number over the bar).
+         */
         function gaugeSmall(cv, t, y, h, val, label, warm) {
             const p = G.panel(cv, t, 24, y, 880, h, label), st = F() ? 18 : 10, v = T(val);
             const uw = cv.textWidth(' ' + tU(), 22);
             cv.text(G.isNum(v) ? String(Math.round(v)) : '--', 880 - uw, y + 48, 48, G.isNum(v) ? t.text : t.dim, { align: 'right', font: 'num' });
             cv.text(' ' + tU(), 880, y + 48, 22, t.dim, { align: 'right' });
-            G.segBar(cv, t, 48, y + 66, 832, p.h - 66 - 44, {
-                panel: false, value: v, min: T(0), max: T(150), step: st, scale: { every: st * 2.5, size: 20, labelY: 40, tick: 8 },
+            // bar: from 14 px under the big number's baseline (the warm mark over it) to the scale's ticks and labels
+            const top = 62, labelY = 36, below = labelY + 12;
+            G.segBar(cv, t, 48, y + top, 832, p.h - top - below, {
+                panel: false, value: v, min: T(0), max: T(150), step: st, scale: { every: st * 2.5, size: 20, labelY, tick: 8 },
                 zones: [{ from: T(120), to: T(135), color: 'warn' }, { from: T(135), to: T(160), color: 'crit' }],
-                ramp: 'hot', limit: T(120), marks: [{ value: T(warm), color: GO }],
+                ramp: 'hot', limit: T(120), marks: [{ value: T(warm), color: GO, across: true, label: true }],
             });
         }
 
@@ -273,7 +279,8 @@ mgu.run({
             const lp = G.panel(cv, t, 24, 240, 1552, 272, 'Latest starts');
             const rows = st.last || [];
             if (!rows.length) cv.text('Counted from the next engine start', 48, 330, 24, t.dim);
-            rows.slice(0, 4).forEach((r, i) => {
+            // (a row more for every 44 px of room below the page: G.panel grows this panel by it)
+            rows.slice(0, 4 + Math.floor((G.pageBottom(cv) - G.BOTTOM) / 44)).forEach((r, i) => {
                 const at = new Date(r.at), y = 316 + i * 44;
                 cv.text(at.getDate() + '.' + two(at.getMonth() + 1) + '.  ' + at.getHours() + ':' + two(at.getMinutes()), 48, y, 24, t.text);
                 cv.text('oil ' + Math.round(T(r.oil)) + tU(), 360, y, 24, r.cold ? t.cold : t.text, { font: 'bold' });
@@ -322,10 +329,12 @@ mgu.run({
             const room = G.pageBottom(cv) - G.BOTTOM, half = Math.round(room / 2);
             const gb = gearT(d), warmG = settings.get('warmGearbox'), hasGb = G.isNum(gb);
             if (hasGb) {
-                // three gauges in the room of two: the oil (what matters most) gets the extra room below the page
-                gaugeSmall(cv, t, G.TOP, 144 + half, d.oil, 'Oil', warm);
-                gaugeSmall(cv, t, G.TOP + 161 + half, 144, d.coolant, 'Coolant', warmC);
-                gaugeSmall(cv, t, G.TOP + 322 + half, 145 - half, gb, 'Gearbox oil', warmG);
+                // three gauges in the room of two, a third of the room below the page to each (the gearbox oil's third
+                // as the coolant's above: G.panel adds the whole room back to it, so it starts two thirds lower)
+                const third = Math.floor(room / 3);
+                gaugeSmall(cv, t, G.TOP, 144 + third, d.oil, 'Oil', warm);
+                gaugeSmall(cv, t, G.TOP + 161 + third, 144 + third, d.coolant, 'Coolant', warmC);
+                gaugeSmall(cv, t, G.TOP + 322 + 2 * third, 145 - 2 * third, gb, 'Gearbox oil', warmG);
             } else {
                 gauge(cv, t, G.TOP, 225 + half, d.oil, 'Oil', warm);
                 gauge(cv, t, G.TOP + 242 + half, 225 - half, d.coolant, 'Coolant', warmC);
@@ -520,7 +529,8 @@ mgu.run({
                 T, tU, csv: settings.get('driveCsv'), own: cv.own, onView: (i) => { dview = i; return render(); } });
             if (cv.own) drivesButtons(cv, t);
             if (drives && dview === 1 && drives.drives().length) {
-                G.button(cv, t, 1336, 438, 216, 50, 'Reset', () => { drives.reset(); return render(); }, { key: 'resetDrives', confirm: true });
+                // (under the km per drive, over the line at the panel's bottom: both from its bottom, drives.js)
+                G.button(cv, t, 1336, G.pageBottom(cv) - 100, 216, 50, 'Reset', () => { drives.reset(); return render(); }, { key: 'resetDrives', confirm: true });
             }
         }
         // Previous / Next: a drive, or on Before / After a mark (newest first); Drives view cycles the four views

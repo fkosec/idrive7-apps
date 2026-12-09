@@ -149,6 +149,8 @@ class ShiftLog {
     }
 
     clear() { this.shifts = []; this.pull = {}; this.changed = true; }
+    /** The pull only (the Pull page's Reset): the shifts and ratios stay. */
+    clearPull() { this.pull = {}; this.changed = true; }
     /** Something to save (a new shift, or only the pull and ratios). */
     unsaved() { return this.changed || this.dirty; }
     saved() { this.changed = false; this.dirty = false; }

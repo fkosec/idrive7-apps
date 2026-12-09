@@ -73,8 +73,10 @@ function today(cv, t, s) {
     // this wake's voltage
     G.panel(cv, t, 24, 372, 1552, 140, null);
     const tr = s.trace || [], now = s.now, span = 10 * 60;
+    // (the room below the page, on the car with no bar under it: the chart grows into the stretched panel)
+    const ex = G.pageBottom(cv) - G.BOTTOM;
     cv.text('This wake, last 10 minutes', 48, 396, 14, t.dim, { font: 'bold', spacing: 0.3 });
-    const ch = G.chart(cv, t, 40, 408, 1520, 100, { xMin: -span, xMax: 0, yMin: 9, yMax: 15, yStep: 3, xStep: 120,
+    const ch = G.chart(cv, t, 40, 408, 1520, 100 + ex, { xMin: -span, xMax: 0, yMin: 9, yMax: 15, yStep: 3, xStep: 120,
         xFmt: (x) => (x === 0 ? 'now' : Math.round(x / 60) + ' min'), yFmt: (y) => y.toFixed(0) + ' V', padLeft: 56,
         marks: [{ y: 12.5, color: withAlpha(GO, 0.7) }],
         series: [{ pts: tr.map((q) => [(q.t - now) / 1000, q.v]), color: t.accent, width: 2.5, fill: 0.12 }], empty: 'No readings yet' });
@@ -119,8 +121,10 @@ function history(cv, t, s) {
                 tr && { pts: [[0, tr.at(0)], [n - 1, tr.at(n - 1)]], color: t.text, width: 2, dash: true },
             ].filter(Boolean), empty: 'The first starts show up here' });
     };
-    draw(124, 160, 'rest', 'Resting, after standing', 11.6, 13.0, t.accent);
-    draw(330, 160, 'crank', 'Lowest seen while starting', 8.5, 12.0, t.warn);
+    // (the room below the page, on the car with no bar under it: half to each chart, the note down with the bottom)
+    const ex = G.pageBottom(cv) - G.BOTTOM, half = Math.floor(ex / 2);
+    draw(124, 160 + half, 'rest', 'Resting, after standing', 11.6, 13.0, t.accent);
+    draw(330 + half, 160 + half, 'crank', 'Lowest seen while starting', 8.5, 12.0, t.warn);
     cv.text('dashed line: the trend', 1008, 116, 14, t.dim, { align: 'right' });
 
     const v = verdict(l), c = colorOf(t, v.color);
@@ -135,8 +139,8 @@ function history(cv, t, s) {
         if (row) { cv.text(row, 1064, y, 18, t.text); y += 26; }
         y += 10;
     });
-    cv.text('General guidance for a 12 V battery,', 1064, 472, 14, t.dim);
-    cv.text('not BMW\'s own limits.', 1064, 492, 14, t.dim);
+    cv.text('General guidance for a 12 V battery,', 1064, 472 + ex, 14, t.dim);
+    cv.text('not BMW\'s own limits.', 1064, 492 + ex, 14, t.dim);
 }
 
 function draw(cv, t, view, s) {

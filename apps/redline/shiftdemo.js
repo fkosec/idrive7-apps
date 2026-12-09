@@ -1,51 +1,75 @@
 'use strict';
 /**
- * shiftdemo.js - made-up shift timing data for Redline's demo drive (no car): the ratios of kit/sim.js's
- * gearbox (so the live demo drive sits on them), forty shifts (from a cold gearbox to a warm one), a pull curve per
- * gear and two dozen kickdowns in three driving modes. Never saved.
+ * shiftdemo.js - the shift timing pages' demo (no car): all of it from the kit's shared demo drive (kit/sim.js), the
+ * same drive the rest of the demo shows, never a scenario of its own.
+ *
+ *   const demo = make({ now, red })   a ShiftLog and a KickLog that already hold the drives before the demo started:
+ *                                     the shared drive run (at once) for LOOPS of its loops, from a cold gearbox to a
+ *                                     hot one, so every page has something to show from the start; the
+ *                                     Pull lines of gears the loop never floors come from the drive's engine model
+ *   feed(demo, d, t)                  then each live sample of the demo drive (car.data(), demo: true) adds to them
+ *   demo.lab, demo.kick               as Redline's own: shifts, ratios, pullCurves(), perGear(), kicks
+ * Never saved. The ratios are the drive's gearbox's (Sim.kFor), the full-load torque its engine's (Sim.fullTorque).
  */
-const { BIN } = require('./shiftlab');
+const Sim = require('./kit/sim');
+const { ShiftLog, MAX: SHIFTS_MAX } = require('./shiftlab');
+const { KickLog } = require('./kickdown');
 
-const SIM = [0, 4.7, 3.1, 2.1, 1.67, 1.29, 1.0], FINAL = 3.15, WHEEL_M = 0.335 * 2 * Math.PI;
-const K = (g) => SIM[g] * FINAL * 60 / (3.6 * WHEEL_M);          // rpm per km/h in gear g
-const PEAK_G = [0, 0.62, 0.55, 0.39, 0.31, 0.24, 0.18];
-const shape = (rpm) => (rpm < 1800 ? 0.55 + 0.45 * (rpm - 1000) / 800 : rpm < 4600 ? 1 : Math.max(0.55, 1 - (rpm - 4600) / 5200));
+const LOOPS = 12, STEP_MS = 50, BIN = 250;
 
-function make(now) {
-    let seed = 7;
-    const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
-    const ratios = {}; for (let g = 1; g <= 6; g++) ratios[g] = Math.round(K(g) * 1000) / 1000;
-    const shifts = [];
-    for (let i = 0; i < 40; i++) {
-        // the oldest shifts on a cold gearbox: slower, as a cold gearbox shifts
-        const gb = Math.round(Math.min(96, 25 + (40 - i) * 2.2 + (i * 7) % 4)), slow = gb < 40 ? 1.45 : gb < 70 ? 1.18 : gb < 90 ? 1.04 : 1;
-        const from = 1 + (i % 5), to = from + 1, rpmBefore = Math.round(6350 + rnd() * 600);
-        const rpmAfter = Math.round(rpmBefore * SIM[to] / SIM[from]), kmh = Math.round(rpmBefore / K(from));
-        const gBefore = PEAK_G[from] * shape(rpmBefore) * (0.95 + rnd() * 0.08);
-        shifts.push({
-            at: now - i * 47000 - Math.round(rnd() * 9000), from, to, ms: Math.round((150 + from * 18 + rnd() * 90) * slow), gb,
-            rpmBefore, rpmAfter, kmh, gBefore: Math.round(gBefore * 1000) / 1000, gDip: Math.round((0.06 + rnd() * 0.08) * 1000) / 1000,
-            gAfter: Math.round(PEAK_G[to] * shape(rpmAfter) * 1000) / 1000, tqBefore: Math.round(330 + rnd() * 40), tqAfter: Math.round(390 + rnd() * 30),
-        });
-    }
-    const pull = {};
-    for (let g = 1; g <= 6; g++) {
-        pull[g] = {};
-        for (let rpm = 1250; rpm <= 6900; rpm += BIN) {
-            const b = Math.floor(rpm / BIN), v = PEAK_G[g] * shape(rpm) * (0.98 + rnd() * 0.04);
-            pull[g][b] = [v * 10, 10];
-        }
-    }
-    const kicks = [], MODES = [['sport', 0.72], ['comfort', 1], ['eco', 1.35]];
-    for (let i = 0; i < 24; i++) {
-        const [mode, f] = MODES[i % 3], gb = Math.round(Math.min(95, 30 + (24 - i) * 3 + rnd() * 5));
-        const cold = gb < 40 ? 1.4 : gb < 70 ? 1.15 : 1, held = mode === 'eco' && i % 4 === 2;
-        const from = 3 + (i % 4), to = from - (mode === 'sport' && i % 2 ? 2 : 1), start = Math.round((140 + rnd() * 90) * f * cold);
-        kicks.push({ at: now - i * 190000 - Math.round(rnd() * 40000), kind: held ? 'held' : 'down', from, to: held ? from : to,
-            startMs: held ? null : start, doneMs: held ? null : Math.round(start + (230 + rnd() * 140) * f * cold),
-            kmh: Math.round(55 + rnd() * 60), pedal: Math.round(85 + rnd() * 15), mode, gb });
-    }
-    return { shifts, ratios, pull, kicks };
+/** One sample of the drive (sim.sample() or car.data() in the demo) into the demo's logs. */
+function feed(demo, d, t) {
+    if (!demo || !d) return;
+    const s = { rpm: d.rpm, speed: d.speed, gear: d.gear, torque: d.torque, gLong: d.gLong, mode: d.mode, gb: d.gearbox };
+    demo.lab.feed(s, t);
+    demo.kick.feed(s, demo.lab.ratios, t);
 }
 
-module.exports = { make, K };
+function make(o) {
+    const now = (o && o.now) || Date.now(), red = (o && o.red) || 7000;
+    const lab = new ShiftLog({ minTorque: 150, known: (g) => Sim.kFor(g) });
+    const kick = new KickLog({ fullTorque: (rpm) => Sim.fullTorque(rpm, red) });
+    const demo = { lab, kick };
+    // the drives before the demo started: the shared drive from a cold start, ending now
+    const sim = new Sim();
+    sim.setRedline(red);
+    const span = LOOPS * Sim.LOOP_S * 1000;
+    sim.t0 = now - span;
+    const loops = [];                       // each loop's start and its gearbox oil then (for the pre-filled shifts)
+    for (let t = sim.t0; t < now; t += STEP_MS) {
+        const d = sim.sample(t), n = Math.floor((t - sim.t0) / (Sim.LOOP_S * 1000));
+        if (!loops[n]) loops[n] = { t, gb: d.gearbox };
+        feed(demo, d, t);
+    }
+    // upshifts the loop never makes under load (the top gears, shifted at part load near 2800 rpm as on the road): one
+    // a loop from the drive's own shift model, so Shift times and Cold vs hot show every gear change
+    const timed = {};
+    lab.shifts.forEach((x) => { timed[x.from] = true; });
+    for (let g = 1; g < Sim.RATIOS.length - 1; g++) {
+        if (timed[g]) continue;
+        loops.forEach((l, i) => {
+            const before = 2650 + Math.round(Math.random() * 350), after = Math.round(before * Sim.kFor(g + 1) / Sim.kFor(g)), part = 0.45;
+            const gB = Sim.pullG(g, before, red) * part, gA = Sim.pullG(g + 1, after, red) * part;
+            lab.shifts.push({ at: l.t + 48000 + g * 1500, from: g, to: g + 1, ms: Math.round(Sim.upshiftMs(g, l.gb, false) / 10) * 10,
+                rpmBefore: before, rpmAfter: after, kmh: Math.round(before / Sim.kFor(g) * 10) / 10,
+                gBefore: Math.round(gB * 1000) / 1000, gDip: Math.round(gB * 300) / 1000, gAfter: Math.round(gA * 1000) / 1000,
+                tqBefore: Math.round(Sim.fullTorque(before, red) * part), tqAfter: Math.round(Sim.fullTorque(after, red) * part), gb: Math.round(l.gb) });
+        });
+    }
+    lab.shifts.sort((a, b) => b.at - a.at);
+    if (lab.shifts.length > SHIFTS_MAX) lab.shifts.length = SHIFTS_MAX;
+    // the loop floors it only up to 5th or 6th (higher gears would need 200+ km/h): the other gears' pull from the
+    // drive's own engine model, wherever the loop left no line (up to 250 km/h, where the car still gains speed)
+    for (let g = 1; g < Sim.RATIOS.length; g++) {
+        const p = (lab.pull[g] = lab.pull[g] || {});
+        for (let b = Math.ceil(1200 / BIN); (b + 1) * BIN <= red; b++) {
+            const rpm = b * BIN + BIN / 2, pg = Sim.pullG(g, rpm, red);
+            if ((p[b] && p[b][1] >= 3) || rpm / Sim.kFor(g) > 250 || !(pg > 0.03)) continue;
+            p[b] = [pg * 3, 3];
+        }
+        if (!Object.keys(p).length) delete lab.pull[g];
+    }
+    return demo;
+}
+
+module.exports = { make, feed, LOOPS };
